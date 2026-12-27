@@ -26,6 +26,14 @@ impl TargetOs {
         }
     }
 
+    /// Archive extension used by `clash-verge-service-ipc` releases on this OS.
+    pub const fn service_archive_ext(self) -> &'static str {
+        match self {
+            Self::Windows => "zip",
+            Self::Macos | Self::Linux => "tar.gz",
+        }
+    }
+
     /// Whether service binaries live under `resources/` rather than beside `clash-phoenix`.
     ///
     /// Matches `desktop/src/utils/dirs.rs` (`service_path` on Windows/macOS) and
@@ -222,7 +230,7 @@ mod tests {
         assert_eq!(win.arch, TargetArch::X64);
         assert_eq!(win.mihomo_asset_base, "mihomo-windows-amd64-v2");
         assert!(win.os.service_in_resources());
-        assert_eq!(win.binary_name("phoenix-mihomo"), "phoenix-mihomo.exe");
+        assert_eq!(win.binary_name("verge-mihomo"), "verge-mihomo.exe");
 
         let mac = TargetSpec::from_triple("aarch64-apple-darwin", false)?;
         assert_eq!(mac.os, TargetOs::Macos);

@@ -110,7 +110,7 @@ impl Render for Problem {
         let Some(text) = self.text.clone().filter(|_| self.visible()) else {
             return div();
         };
-        let narrow = crate::ui::caption::viewport(window).width < px(700.);
+        let narrow = window.viewport_size().width < px(700.);
         let line = SharedString::from(text.replace(['\r', '\n'], " "));
         let style = window.text_style().to_run(line.len());
         let length = window.text_system().shape_line(line, TEXT_SIZE, &[style], None).width;

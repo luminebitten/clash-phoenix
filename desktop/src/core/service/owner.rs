@@ -1,6 +1,6 @@
 //! Watches whether the Service still runs our core, and recovers the local state once it does not.
 
-use super::{ACTIVE_SERVICE_SESSION, clear_active_service_session};
+use super::{ACTIVE_SERVICE_SESSION, clear_active_service_session, coexistence};
 use crate::{
     core::{
         CoreManager,
@@ -16,8 +16,8 @@ use crate::{
     },
     process::AsyncHandler,
 };
+use clash_verge_service_ipc::{OwnerSessionProof, ServiceStatusSnapshot};
 use phoenix_logging::{Type, logging};
-use phoenix_service::{OwnerSessionProof, ServiceStatusSnapshot};
 use phoenix_task::watch_task;
 use std::{
     sync::{
@@ -49,10 +49,18 @@ struct OwnerRecoveryPolicy {
 
 /// The macOS proxy is machine-wide and only the helper may write it, for the session it still
 /// honours; a displaced or unreachable owner must leave it alone. Elsewhere the proxy belongs to
-/// the account.
-const fn owner_recovery_policy(reason: OwnerRecoveryReason, is_macos: bool) -> OwnerRecoveryPolicy {
+/// the account, so a client that took over within it has already written the state it wants.
+const fn owner_recovery_policy(
+    reason: OwnerRecoveryReason,
+    is_macos: bool,
+    account_was_taken_over: bool,
+) -> OwnerRecoveryPolicy {
     OwnerRecoveryPolicy {
-        reset_system_proxy: !is_macos || matches!(reason, OwnerRecoveryReason::SameOwnerFailure),
+        reset_system_proxy: if is_macos {
+            matches!(reason, OwnerRecoveryReason::SameOwnerFailure)
+        } else {
+            !account_was_taken_over
+        },
     }
 }
 
@@ -168,7 +176,7 @@ fn report_service_core_stopped(status: &ServiceStatusSnapshot) {
 /// Samples ownership, treating every unusable reply as unreadable.
 async fn read_owner_sample() -> (OwnerSample, Option<ServiceStatusSnapshot>) {
     let response = match current_owner_credentials() {
-        Ok(credentials) => phoenix_service::get_status(&credentials).await,
+        Ok(credentials) => clash_verge_service_ipc::get_status(&credentials).await,
         Err(error) => Err(error),
     };
 
@@ -180,7 +188,7 @@ async fn read_owner_sample() -> (OwnerSample, Option<ServiceStatusSnapshot>) {
         }
     };
 
-    if response.code == phoenix_service::ServiceErrorCode::NotActive as u16 {
+    if response.code == clash_verge_service_ipc::ServiceErrorCode::NotActive as u16 {
         return (OwnerSample::NotActive, None);
     }
     if response.code != 0 {
@@ -280,16 +288,25 @@ pub(super) async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryR
     mark_service_unavailable_after_owner_loss(&RUN_STATE, reason);
     proxy_control::stop_guard().await;
     let displaced = matches!(reason, OwnerRecoveryReason::Displaced);
-    let policy = owner_recovery_policy(reason, cfg!(target_os = "macos"));
+    let taken_over = displaced && coexistence::account_was_taken_over().await;
+    let policy = owner_recovery_policy(reason, cfg!(target_os = "macos"), taken_over);
     // Clear while still in Service mode with the session: on macOS it routes through the helper.
     if policy.reset_system_proxy {
         clear_proxy_after_owner_loss().await;
     }
     clear_active_service_session();
-    CoreManager::global().core_stopped();
-    // Nothing else tells the user, who has to start the core again.
+    // After any other loss the Service may still be running our core.
     if displaced {
-        let detail = "the service no longer runs the core that Clash Phoenix started".to_owned();
+        coexistence::forget_session().await;
+    }
+    CoreManager::global().core_stopped();
+    // Nothing else tells the user, who has to start the core again once the other client is done.
+    if displaced {
+        let detail = if taken_over {
+            format!("{:#}", coexistence::in_use())
+        } else {
+            "the service no longer runs the core that Clash Phoenix started".to_owned()
+        };
         CoreManager::global().record_startup_error(CoreFailure::ServiceCoreStopped(detail));
         Handle::notice(NoticeStatus::CoreStartError, "");
         Handle::refresh_clash();
@@ -381,11 +398,13 @@ mod tests {
             OwnerRecoveryReason::TransportFailure,
         ] {
             assert_eq!(
-                owner_recovery_policy(reason, true).reset_system_proxy,
+                owner_recovery_policy(reason, true, false).reset_system_proxy,
                 reason == OwnerRecoveryReason::SameOwnerFailure
             );
-            assert!(owner_recovery_policy(reason, false).reset_system_proxy);
+            assert!(owner_recovery_policy(reason, false, false).reset_system_proxy);
         }
+        // Clash Verge under the same account has already written its own proxy.
+        assert!(!owner_recovery_policy(OwnerRecoveryReason::Displaced, false, true).reset_system_proxy);
 
         let generation = AtomicU64::new(7);
         assert_eq!(claim_owner_recovery_generation(&generation, 7), Some(8));

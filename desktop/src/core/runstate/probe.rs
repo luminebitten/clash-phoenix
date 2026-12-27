@@ -4,7 +4,9 @@
 //! on [`super::env::RunStateEnv`], so these classifications are testable without IPC,
 //! systemd, SCM or launchd.
 
-use phoenix_service::{MIN_REQUIRED_SERVICE_REVISION, ProtocolInfo, ProtocolVersion, VERSION as SERVICE_VERSION};
+use clash_verge_service_ipc::{
+    MIN_REQUIRED_SERVICE_REVISION, ProtocolInfo, ProtocolVersion, VERSION as SERVICE_VERSION,
+};
 
 use super::health::ServiceHealth;
 
@@ -14,7 +16,7 @@ pub struct ServiceVersionReply {
     pub code: u16,
     pub message: String,
     pub protocol: Option<ProtocolInfo>,
-    pub core: Option<phoenix_service::CoreAvailability>,
+    pub core: Option<clash_verge_service_ipc::CoreAvailability>,
 }
 
 /// The verdict on a [`ServiceVersionReply`].
@@ -52,8 +54,8 @@ pub fn classify_service_version_reply(reply: &ServiceVersionReply) -> ServiceVer
         })
     {
         return match &reply.core {
-            Some(phoenix_service::CoreAvailability::Ready) => ServiceVersionCheck::Ready,
-            Some(phoenix_service::CoreAvailability::Rejected { reason }) => {
+            Some(clash_verge_service_ipc::CoreAvailability::Ready) => ServiceVersionCheck::Ready,
+            Some(clash_verge_service_ipc::CoreAvailability::Rejected { reason }) => {
                 ServiceVersionCheck::CoreUnavailable(format!("{CORE_REJECTED_PREFIX}{reason}"))
             }
             _ => ServiceVersionCheck::CoreUnavailable(
@@ -121,7 +123,7 @@ mod tests {
 
     fn ready_reply() -> ServiceVersionReply {
         ServiceVersionReply {
-            core: Some(phoenix_service::CoreAvailability::Ready),
+            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
             code: 0,
             message: "ok".to_owned(),
             protocol: Some(ProtocolInfo::current()),
@@ -155,8 +157,8 @@ mod tests {
     fn compatible_service_with_missing_core_is_unavailable() {
         for core in [
             None,
-            Some(phoenix_service::CoreAvailability::Missing),
-            Some(phoenix_service::CoreAvailability::DigestMismatch),
+            Some(clash_verge_service_ipc::CoreAvailability::Missing),
+            Some(clash_verge_service_ipc::CoreAvailability::DigestMismatch),
         ] {
             let reply = ServiceVersionReply { core, ..ready_reply() };
             assert!(matches!(
@@ -170,7 +172,7 @@ mod tests {
     #[test]
     fn a_reply_without_protocol_information_needs_reinstall() {
         let reply = ServiceVersionReply {
-            core: Some(phoenix_service::CoreAvailability::Ready),
+            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
             code: 0,
             message: "ok".to_owned(),
             protocol: None,
@@ -188,7 +190,7 @@ mod tests {
     #[test]
     fn a_nonzero_code_needs_reinstall() {
         let reply = ServiceVersionReply {
-            core: Some(phoenix_service::CoreAvailability::Ready),
+            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
             code: 7,
             message: "nope".to_owned(),
             protocol: Some(ProtocolInfo::current()),
@@ -204,7 +206,7 @@ mod tests {
         let mut info = ProtocolInfo::current();
         info.protocol.epoch = info.protocol.epoch.wrapping_add(1);
         let reply = ServiceVersionReply {
-            core: Some(phoenix_service::CoreAvailability::Ready),
+            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
             code: 0,
             message: "ok".to_owned(),
             protocol: Some(info),
@@ -225,7 +227,7 @@ mod tests {
         let mut info = ProtocolInfo::current();
         info.protocol.revision = revision;
         let reply = ServiceVersionReply {
-            core: Some(phoenix_service::CoreAvailability::Ready),
+            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
             code: 0,
             message: "ok".to_owned(),
             protocol: Some(info),

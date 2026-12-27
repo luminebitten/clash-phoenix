@@ -348,7 +348,7 @@ impl Unlock {
 
 impl Render for Unlock {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let fit = Fit::new(crate::ui::caption::viewport(window).width);
+        let fit = Fit::new(window.viewport_size().width);
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         let caption = if self.batch {
             t!("tests.unlock.page.actions.testing")

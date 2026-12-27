@@ -250,7 +250,7 @@ impl ProxiesPage {
             proxy_source,
             compact: false,
             header: Pane::new(cx, |page, window, cx| {
-                let width = page.viewport_width(window) - super::caption::width(cx);
+                let width = page.viewport_width(window) - super::caption::WIDTH;
                 kit::page_header(page.render_title(cx), page.render_top_bar(width, cx), cx)
             }),
             rail: Pane::new(cx, |page, _, cx| page.render_rail(cx)),
@@ -539,7 +539,7 @@ impl ProxiesPage {
     }
 
     fn viewport_width(&self, window: &Window) -> f32 {
-        let size = crate::ui::caption::viewport(window);
+        let size = window.viewport_size();
         let collapsed = self.verge.as_ref().is_some_and(|v| v.collapse_navbar == Some(true))
             || size.width < px(760.)
             || size.height < px(570.);

@@ -6,7 +6,6 @@ members = [
   "crates/phoenix-media-unlock",
   "crates/phoenix-logging",
   "crates/phoenix-mihomo",
-  "crates/phoenix-service",
   "crates/phoenix-i18n",
   "crates/phoenix-config-render",
   "crates/phoenix-profile-script",
@@ -66,7 +65,6 @@ phoenix-logging = { path = "crates/phoenix-logging" }
 phoenix-i18n = { path = "crates/phoenix-i18n" }
 phoenix-profile = { path = "crates/phoenix-profile" }
 phoenix-network = { path = "crates/phoenix-network" }
-phoenix-service = { path = "crates/phoenix-service" }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
 tracing = "0.1.45"
 

@@ -204,7 +204,6 @@ pub(crate) fn prepare_imported_clash_config(raw_yaml: &str, current: &Mapping) -
     match map.get_mut("tun") {
         Some(Value::Mapping(tun)) => {
             tun.insert(Value::from("enable"), Value::Bool(false));
-            crate::config::drop_default_tun_device(tun);
         }
         Some(_) | None => {
             let mut tun = current
@@ -781,8 +780,8 @@ backup_dir: /somewhere/else
         assert_eq!(without_alpha.backup_dir, None);
         assert_eq!(without_alpha.clash_core.as_deref(), Some(IVerge::BUNDLED_CLASH_CORE));
 
-        let with_alpha = prepare_imported_verge(verge_yaml, &current, |core| core == "phoenix-mihomo-alpha")?;
-        assert_eq!(with_alpha.clash_core.as_deref(), Some("phoenix-mihomo-alpha"));
+        let with_alpha = prepare_imported_verge(verge_yaml, &current, |core| core == "verge-mihomo-alpha")?;
+        assert_eq!(with_alpha.clash_core.as_deref(), Some("verge-mihomo-alpha"));
 
         let invalid_core_yaml = "clash_core: totally-unknown-core\n";
         let fallback = prepare_imported_verge(invalid_core_yaml, &current, |_| true)?;

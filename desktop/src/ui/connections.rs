@@ -1076,7 +1076,7 @@ impl Render for Connections {
             });
         page(
             t!("connections.page.title"),
-            self.toolbar(crate::ui::caption::viewport(window).width.into(), cx),
+            self.toolbar(window.viewport_size().width.into(), cx),
             body,
             cx,
         )

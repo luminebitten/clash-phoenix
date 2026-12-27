@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Push the generated package files to the AUR. The first push creates the
+# Push a generated PKGBUILD and .SRCINFO to the AUR. The first push creates the
 # package.
 #
 # usage: AUR_PACKAGE=... AUR_SSH_KEY=... publish-aur.sh <directory>
@@ -22,9 +22,9 @@ echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6Nc
 export GIT_SSH_COMMAND="ssh -i '$work/key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$work/known_hosts'"
 
 git clone "ssh://aur@aur.archlinux.org/$AUR_PACKAGE.git" "$work/package"
-cp "$source/PKGBUILD" "$source/.SRCINFO" "$source/pre-remove.sh" "$work/package/"
+cp "$source/PKGBUILD" "$source/.SRCINFO" "$work/package/"
 cd "$work/package"
-git add PKGBUILD .SRCINFO pre-remove.sh
+git add PKGBUILD .SRCINFO
 if git diff --cached --quiet; then
   echo "$AUR_PACKAGE $version is already published."
   exit 0

@@ -36,10 +36,7 @@ Its source notices identify the original authors and revision.
 ## Runtime components
 
 Rust dependency versions and source locations are recorded in [Cargo.lock](../Cargo.lock).
-[phoenix-service](../crates/phoenix-service) adapts the GPL-3.0
-[clash-verge-service-ipc 2.8.2](https://github.com/clash-verge-rev/clash-verge-service-ipc/tree/3e06ff153e9cb19ae20e0a61f861b371d3f7b2aa)
-source from the Clash Verge Rev contributors. Phoenix builds its service helpers
-from this workspace. [Preparation](../xtask/src/prepare.rs) downloads Mihomo and
-geographic data separately.
+The core, privileged service helpers and geographic data have separate release cycles.
+[Preparation metadata](../xtask/src/config.rs) identifies their sources and versions.
 Redistributors should retain license and attribution files and provide corresponding
 source for the specific binaries they distribute.

@@ -482,10 +482,10 @@ mod tests {
 
     fn ready_reply() -> ServiceVersionReply {
         ServiceVersionReply {
-            core: Some(phoenix_service::CoreAvailability::Ready),
+            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
             code: 0,
             message: "ok".to_owned(),
-            protocol: Some(phoenix_service::ProtocolInfo::current()),
+            protocol: Some(clash_verge_service_ipc::ProtocolInfo::current()),
         }
     }
 

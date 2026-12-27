@@ -313,8 +313,7 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "المنفذ {{oldPort}} مستخدم، لذا تعمل هذه الجلسة على {{newPort}}. لم يتغيّر إعدادك وسيُعاد تجربة {{oldPort}} عند التشغيل التالي.",
-        "automaticFallbackFailed": "فشل التبديل التلقائي لمنفذ الوكيل المختلط: {{error}}",
-        "sharedWithClashVerge": "تطبيق Clash Verge مفتوح ومضبوط على منفذ الوكيل نفسه ({{port}}). غيّر المنفذ في أحد التطبيقين ليعملا معًا."
+        "automaticFallbackFailed": "فشل التبديل التلقائي لمنفذ الوكيل المختلط: {{error}}"
       }
     },
     "clashCore": {

@@ -20,7 +20,6 @@ pub use error::ImportError;
 pub use import::{add_local_nodes, copy_routing, new_nodes};
 pub use seq::SeqMap;
 pub use speed_test::{SPEED_TEST_GROUP, SpeedTestListener, speed_test_provider_group};
-pub use tun::TUN_DEVICE;
 
 use self::{
     ad_block::use_ad_block,

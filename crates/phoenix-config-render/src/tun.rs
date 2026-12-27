@@ -38,19 +38,11 @@ pub(crate) fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
         revise!(config, "dns", dns_val);
     }
 
-    // macOS only accepts names that start with utun, and the core picks a free one.
-    if enable && !cfg!(target_os = "macos") && !tun_val.contains_key("device") {
-        revise!(tun_val, "device", TUN_DEVICE);
-    }
-
     revise!(tun_val, "enable", enable);
     revise!(config, "tun", tun_val);
 
     config
 }
-
-/// The core would use the same name in every client, and only one of them could turn TUN on.
-pub const TUN_DEVICE: &str = "Phoenix";
 
 pub(super) const DEFAULT_MTU: u16 = 1500;
 

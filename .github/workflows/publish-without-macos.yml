@@ -98,9 +98,6 @@ jobs:
           subject-path: packages/*
       - name: Upload release assets
         run: gh release upload "$RELEASE_TAG" packages/* --clobber
-      # Packages bundle the latest stable core, whatever the changelog says.
-      - name: Record the bundled Mihomo version
-        run: node scripts/ci/sync-mihomo-version.mjs
       - name: Group changelog platforms
         run: bash scripts/release/group-platforms.sh
       - name: Fetch UPDATE logs

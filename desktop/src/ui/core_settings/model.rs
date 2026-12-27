@@ -28,8 +28,8 @@ impl CoreVariant {
 
     pub(super) const fn core_id(self) -> &'static str {
         match self {
-            Self::Release => "phoenix-mihomo",
-            Self::Alpha => "phoenix-mihomo-alpha",
+            Self::Release => "verge-mihomo",
+            Self::Alpha => "verge-mihomo-alpha",
         }
     }
 
@@ -432,8 +432,8 @@ mod tests {
 
     #[test]
     fn formatting_and_parsing_helpers_handle_expected_inputs() {
-        assert_eq!(CoreVariant::from_core_id("phoenix-mihomo-alpha"), CoreVariant::Alpha);
-        assert_eq!(CoreVariant::from_core_id("phoenix-mihomo"), CoreVariant::Release);
+        assert_eq!(CoreVariant::from_core_id("verge-mihomo-alpha"), CoreVariant::Alpha);
+        assert_eq!(CoreVariant::from_core_id("verge-mihomo"), CoreVariant::Release);
         assert_eq!(CoreVariant::from_core_id("unknown"), CoreVariant::Release);
 
         assert_eq!(format_uptime(Duration::from_secs(42)), "42s");

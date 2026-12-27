@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 use super::repo::{Repo, require_success};
 
-pub(super) const SERVICE: &str = "phoenix-service";
 const LOGGING: &str = "phoenix-logging";
 const XTASK: &str = "xtask";
 
