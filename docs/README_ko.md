@@ -54,7 +54,7 @@ Mihomo는 앱에 들어 있어요. 설정 > Clash 코어에서 [Clash Rust](http
 
 앱은 하루에 한 번 업데이트를 확인해 백그라운드에서 내려받고, 설치할 준비가 되면 사이드바에 버튼을 띄워요. 원치 않으면 설정에서 끌 수 있어요. Linux는 VM의 네이티브 Wayland 위 Sway 환경에서 테스트했어요. Hyprland와 macOS는 아직 직접 테스트하지 않았어요.
 
-Phoenix는 자체 서비스와 코어를 사용해요. Clash Verge와 함께 실행할 때는 서로 다른 포트를 쓰고 시스템 프록시, DNS, TUN은 한 앱에서만 관리하세요. Phoenix는 자체 설정 디렉터리(`io.github.georg1ewifey.clash-phoenix`)를 쓰고 기존 Verge 설정은 건드리지 않아요. 처음 실행할 때 Clash Verge의 구독과 설정을 복사할지 물어봐요. 나중에 설정 > Phoenix 고급 설정에서도 할 수 있어요.
+Phoenix는 자체 서비스와 코어를 사용해요. Linux와 macOS에서는 v2.8.0 이하에서 업데이트한 뒤 설정 > Clash 코어 > 서비스 설치에서 서비스를 한 번 설치하세요. Clash Verge와 함께 실행할 때는 서로 다른 포트를 쓰고 시스템 프록시, DNS, TUN은 한 앱에서만 관리하세요. Phoenix는 자체 설정 디렉터리(`io.github.georg1ewifey.clash-phoenix`)를 쓰고 기존 Verge 설정은 건드리지 않아요. 처음 실행할 때 Clash Verge의 구독과 설정을 복사할지 물어봐요. 나중에 설정 > Phoenix 고급 설정에서도 할 수 있어요.
 
 ## 단축키
 

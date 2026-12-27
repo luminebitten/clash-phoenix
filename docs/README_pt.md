@@ -54,7 +54,7 @@ Baixe um build em [Releases](https://github.com/luminebitten/clash-phoenix/relea
 
 O app verifica atualizações uma vez por dia, baixa em segundo plano e mostra um botão na barra lateral quando tiver uma pronta para instalar. Dá para desligar isso em Ajustes. O Linux foi testado em uma VM com Sway em Wayland nativo. O Hyprland e o macOS não foram testados na mão.
 
-O Phoenix tem serviço e núcleo próprios. Se usar o Clash Verge ao mesmo tempo, escolha portas diferentes e deixe só um dos aplicativos controlar o proxy do sistema, o DNS e o TUN. O Phoenix usa o próprio diretório de configuração (`io.github.georg1ewifey.clash-phoenix`) e não mexe na sua config do Verge. Na primeira execução ele oferece copiar suas assinaturas e configurações do Clash Verge. Também dá para fazer isso depois em Configurações > Configurações Avançadas do Phoenix.
+O Phoenix tem serviço e núcleo próprios. No Linux e no macOS, instale o serviço uma vez depois de atualizar da v2.8.0 ou anterior, em Ajustes > Núcleo do Clash > Instalar Serviço. Se usar o Clash Verge ao mesmo tempo, escolha portas diferentes e deixe só um dos aplicativos controlar o proxy do sistema, o DNS e o TUN. O Phoenix usa o próprio diretório de configuração (`io.github.georg1ewifey.clash-phoenix`) e não mexe na sua config do Verge. Na primeira execução ele oferece copiar suas assinaturas e configurações do Clash Verge. Também dá para fazer isso depois em Configurações > Configurações Avançadas do Phoenix.
 
 ## Atalhos
 
