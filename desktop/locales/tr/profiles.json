@@ -176,6 +176,7 @@
       "errors": {
         "nameRequired": "Bir ad girin",
         "nameExists": "Bu ad zaten kullanılıyor",
+        "nameInRules": "Kurallar {{name}} adını kullanıyor, bu yüzden ad değiştirilemez",
         "membersRequired": "En az bir üye seçin veya tüm düğümleri dahil edin"
       },
       "fields": {

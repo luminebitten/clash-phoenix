@@ -176,6 +176,7 @@
       "errors": {
         "nameRequired": "Masukkan nama",
         "nameExists": "Nama ini sudah dipakai",
+        "nameInRules": "Aturan memakai {{name}}, jadi namanya tidak bisa diubah",
         "membersRequired": "Pilih minimal satu anggota, atau sertakan semua node"
       },
       "fields": {

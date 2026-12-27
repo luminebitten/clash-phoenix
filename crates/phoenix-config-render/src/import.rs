@@ -273,7 +273,8 @@ fn rebind_members(group: &mut Mapping, policies: &HashSet<String>, nodes: &[Valu
     needs_pool
 }
 
-fn rule_targets(routing: &Mapping) -> impl Iterator<Item = &str> {
+/// The groups, nodes and policies that rules and rule providers send traffic to.
+pub fn rule_targets(routing: &Mapping) -> impl Iterator<Item = &str> {
     let sub_rules = routing
         .get("sub-rules")
         .and_then(Value::as_mapping)

@@ -176,6 +176,7 @@
       "errors": {
         "nameRequired": "請輸入名稱",
         "nameExists": "此名稱已被使用",
+        "nameInRules": "規則正在使用 {{name}}，無法重新命名",
         "membersRequired": "請至少選擇一個成員，或包含全部節點"
       },
       "fields": {

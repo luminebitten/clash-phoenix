@@ -3,7 +3,7 @@ use crate::ui::style;
 mod groups;
 mod rows;
 
-use phoenix_config_render::{GroupChange, SeqMap, use_seq};
+use phoenix_config_render::{GroupChange, SeqMap, rule_targets, use_merge, use_seq};
 use phoenix_profile::subscription::share_links;
 
 use self::groups::{GroupForm, render_groups};
@@ -324,6 +324,7 @@ pub(super) struct SequenceTarget {
     pub(super) kind: SequenceKind,
     pub(super) profile_uid: String,
     pub(super) companion_uid: String,
+    pub(super) rules_uid: Option<String>,
     pub(super) groups_uid: Option<String>,
     pub(super) proxies_uid: Option<String>,
     pub(super) merge_uid: Option<String>,
@@ -335,6 +336,7 @@ struct SequenceLoadBundle {
     original_items: Vec<Value>,
     policies: Vec<String>,
     nodes: Vec<Value>,
+    names_in_rules: HashSet<String>,
     rule_set_options: Vec<String>,
     sub_rule_options: Vec<String>,
     provider_options: Vec<String>,
@@ -630,6 +632,21 @@ fn groups_and_nodes(profile: &Value, proxies: Value) -> (Vec<Value>, Vec<Value>)
     (mapping_seq(&profile, "proxy-groups"), nodes)
 }
 
+/// The names in the rules that the core will get. What a script does to them shows only when the core checks it.
+fn names_in_rules(profile: &Value, rules: Value, merges: [&Value; 2]) -> HashSet<String> {
+    let mut routing: Mapping = ["rules", "sub-rules", "rule-providers"]
+        .into_iter()
+        .filter_map(|key| Some((key.into(), profile.get(key)?.clone())))
+        .collect();
+    if let Ok(rules) = serde_yaml_ng::from_value::<SeqMap>(rules) {
+        routing = use_seq(rules, routing, "rules");
+    }
+    for merge in merges.into_iter().filter_map(Value::as_mapping) {
+        routing = use_merge(merge.clone(), routing);
+    }
+    rule_targets(&routing).map(str::to_owned).collect()
+}
+
 async fn read_optional_yaml(uid: Option<&str>) -> Value {
     let Some(uid) = uid.filter(|u| !u.is_empty()) else {
         return Value::Null;
@@ -645,8 +662,9 @@ async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<Sequence
     let parsed = parse_sequence_yaml(&raw_yaml);
     let verge = Config::verge().await.latest_arc();
 
-    let (profile_doc, groups_doc, proxies_doc, merge_doc, global_merge_doc) = tokio::join!(
+    let (profile_doc, rules_doc, groups_doc, proxies_doc, merge_doc, global_merge_doc) = tokio::join!(
         read_optional_yaml(Some(target.profile_uid.as_str())),
+        read_optional_yaml(target.rules_uid.as_deref()),
         read_optional_yaml(target.groups_uid.as_deref()),
         read_optional_yaml(target.proxies_uid.as_deref()),
         read_optional_yaml(target.merge_uid.as_deref().filter(|uid| verge.applies_extension(uid))),
@@ -684,10 +702,13 @@ async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<Sequence
         }
         names
     };
-    let interfaces = if target.kind == SequenceKind::Groups {
-        tokio::task::spawn_blocking(crate::core::sysinfo::list_network_interfaces).await?
+    let (interfaces, names_in_rules) = if target.kind == SequenceKind::Groups {
+        (
+            tokio::task::spawn_blocking(crate::core::sysinfo::list_network_interfaces).await?,
+            names_in_rules(&profile_doc, rules_doc, [&global_merge_doc, &merge_doc]),
+        )
     } else {
-        Vec::new()
+        Default::default()
     };
 
     Ok(SequenceLoadBundle {
@@ -696,6 +717,7 @@ async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<Sequence
         original_items,
         policies,
         nodes,
+        names_in_rules,
         rule_set_options: defined("rule-providers"),
         sub_rule_options: defined("sub-rules"),
         provider_options: defined("proxy-providers"),
@@ -796,6 +818,7 @@ impl ProfilesPage {
                     seq.original_items = bundle.original_items;
                     seq.policy_options = bundle.policies;
                     seq.group.nodes = bundle.nodes;
+                    seq.group.names_in_rules = bundle.names_in_rules;
                     seq.rule_set_options = bundle.rule_set_options;
                     seq.rule_sub_rule = bundle.sub_rule_options.first().cloned().unwrap_or_default();
                     seq.sub_rule_options = bundle.sub_rule_options;
@@ -1455,6 +1478,24 @@ mod tests {
         let mut members: Vec<_> = mapping_seq(&groups[0], "proxies");
         members.sort_by_key(|name| name.as_str().map(str::to_owned));
         assert_eq!(members, ["A", "Mine"].map(Value::from));
+        Ok(())
+    }
+
+    #[test]
+    fn rules_from_every_file_keep_the_name_of_a_group() -> serde_yaml_ng::Result<()> {
+        let profile =
+            serde_yaml_ng::from_str("{rules: ['DOMAIN,a.com,Gone', 'MATCH,Proxy'], sub-rules: {s: ['MATCH,Sub']}}")?;
+        let rules = serde_yaml_ng::from_str(
+            "{prepend: ['IP-CIDR,1.1.1.1/32,Mine,no-resolve'], append: [], delete: ['DOMAIN,a.com,Gone']}",
+        )?;
+        let global =
+            serde_yaml_ng::from_str("{rule-providers: {a: {type: http, proxy: Work}, b: {type: http, proxy: Old}}}")?;
+        let merge = serde_yaml_ng::from_str("{rule-providers: {b: {proxy: DIRECT}}}")?;
+        let expected = ["DIRECT", "Mine", "Proxy", "Sub", "Work"].map(str::to_owned);
+        assert_eq!(
+            names_in_rules(&profile, rules, [&global, &merge]),
+            HashSet::from(expected)
+        );
         Ok(())
     }
 

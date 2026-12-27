@@ -176,6 +176,7 @@
       "errors": {
         "nameRequired": "Enter a name",
         "nameExists": "This name is already in use",
+        "nameInRules": "Rules use {{name}}, so it cannot be renamed",
         "membersRequired": "Choose at least one member, or include all nodes"
       },
       "fields": {
