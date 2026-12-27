@@ -4,6 +4,7 @@ use gpui::{
     MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
+use gpui_base::actions;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, FocusTrapElement as _, IconName, IconNamed as _, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -531,8 +532,8 @@ pub(super) fn modal_frame(
     let (clearance, frame) = (super::caption::clearance(cx), gpui_component::window_paddings(window));
     let theme = cx.theme();
     let action = Rc::new(action);
-    let keys = Rc::clone(&action);
-    let handle = focus.clone();
+    let (keys, cancel, confirm) = (Rc::clone(&action), Rc::clone(&action), Rc::clone(&action));
+    let (handle, confirm_handle) = (focus.clone(), focus.clone());
     let surface = column()
         .id("modal-surface")
         .w(px(width))
@@ -562,6 +563,18 @@ pub(super) fn modal_frame(
         .bg(theme.overlay)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        // Inside a dialog, its bindings turn these keys into actions before a key listener runs. Left to the dialog,
+        // they would close it along with this modal.
+        .on_action(move |_: &actions::Cancel, window, cx| {
+            if !busy {
+                cancel(&ModalAction::Cancel, window, cx);
+            }
+        })
+        .on_action(move |_: &actions::Confirm, window, cx| {
+            if !busy && enter && confirm_handle.is_focused(window) {
+                confirm(&ModalAction::Confirm, window, cx);
+            }
+        })
         .on_key_down(move |event, window, cx| {
             if !event.keystroke.modifiers.modified()
                 && let Some(command) = modal_key(&event.keystroke.key, handle.is_focused(window), enter)
