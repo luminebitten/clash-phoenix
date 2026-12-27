@@ -1057,7 +1057,7 @@ fn render_visual_split(seq: &SequenceEditorState, window: &Window, cx: &Context<
         SequenceKind::Proxies => render_proxies_builder(seq, cx),
         SequenceKind::Groups => render_groups_builder(seq, cx),
     };
-    let narrow = crate::ui::caption::viewport(window).width < px(760.);
+    let narrow = window.viewport_size().width < px(760.);
     if narrow {
         let total = seq.prepend.len() + seq.original_items.len() + seq.append.len();
         let mut tabs = dialogs::segments(cx);

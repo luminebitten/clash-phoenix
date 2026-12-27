@@ -45,7 +45,7 @@ pub const fn usage_text() -> &'static str {
         "  cargo xtask check <COMMAND> [OPTIONS]\n",
         "\n",
         "Commands:\n",
-        "  prepare   Build service binaries and stage the core and resources\n",
+        "  prepare   Download, verify, and stage core, service binaries, and resources\n",
         "            into target/[<triple>/]<debug|release> alongside `clash-phoenix`.\n",
         "  package   Package built release artifacts and resources into a portable\n",
         "            Windows .zip, Linux .tar.gz, or macOS .app bundle.\n",

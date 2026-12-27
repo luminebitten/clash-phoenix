@@ -6,9 +6,9 @@ use super::{
 };
 use crate::{core::owner_identity::current_owner_credentials, utils::dirs};
 use anyhow::Result;
+use clash_verge_service_ipc::{OwnerCredentials, OwnerSessionProof, RuntimeFileOutcome, RuntimeFileRequest};
 use phoenix_config_render::runtime_bundle::{GEO_ASSETS, readback::FileIdentity};
 use phoenix_logging::{Type, logging};
-use phoenix_service::{OwnerCredentials, OwnerSessionProof, RuntimeFileOutcome, RuntimeFileRequest};
 use std::{
     path::Path,
     time::{Duration, UNIX_EPOCH},

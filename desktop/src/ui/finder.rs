@@ -96,7 +96,7 @@ impl Finder {
                     confirm.update(cx, |view, cx| view.choose(view.selected, window, cx));
                     false
                 })
-                .w(px(550.).min(crate::ui::caption::viewport(window).width - px(42.)))
+                .w(px(550.).min(window.viewport_size().width - px(42.)))
                 .margin_top(px(50.))
                 .close_button(false)
                 .bg(cx.theme().background)
@@ -150,7 +150,7 @@ impl Render for Finder {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (accent, muted) = (theme.primary, theme.muted_foreground);
-        let max_height = (crate::ui::caption::viewport(window).height - px(210.)).min(px(368.));
+        let max_height = (window.viewport_size().height - px(210.)).min(px(368.));
         let entries = div()
             .id("finder-results")
             .w_full()

@@ -27,7 +27,7 @@ use tokio::task::{JoinError, JoinHandle};
 
 pub(super) fn explain_core_occupancy(error: anyhow::Error) -> anyhow::Error {
     let detail = error.to_string();
-    if detail.starts_with("process phoenix-mihomo") && detail.ends_with("; refusing a second core") {
+    if detail.starts_with("process verge-mihomo") && detail.ends_with("; refusing a second core") {
         error.context(phoenix_i18n::t!("core.alreadyRunning").into_owned())
     } else {
         error
@@ -339,7 +339,7 @@ impl CoreManager {
     #[tracing::instrument(skip_all, level = "info", fields(pid = tracing::field::Empty))]
     pub(super) async fn start_core_by_sidecar(&self) -> Result<()> {
         self.wait_for_sidecar_exit().await?;
-        let execution = phoenix_service::execution::reserve_sidecar()
+        let execution = clash_verge_service_ipc::execution::reserve_sidecar()
             .await
             .inspect_err(service::record_residual_service)
             .map_err(explain_core_occupancy)?;
@@ -673,8 +673,8 @@ mod readiness_tests {
     #[test]
     fn core_occupancy_explanation_preserves_the_original_error() {
         for detail in [
-            "process phoenix-mihomo remains after IPC failure; refusing a second core",
-            "process phoenix-mihomo-alpha.exe (PID 123) is still running; refusing a second core",
+            "process verge-mihomo remains after IPC failure; refusing a second core",
+            "process verge-mihomo-alpha.exe (PID 123) is still running; refusing a second core",
         ] {
             let error = super::explain_core_occupancy(anyhow::anyhow!(detail));
             assert_eq!(error.to_string(), phoenix_i18n::t!("core.alreadyRunning"));

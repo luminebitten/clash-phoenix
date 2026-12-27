@@ -313,8 +313,7 @@
         "saved": "端口设置已保存",
         "saveFailed": "端口设置保存失败",
         "automaticFallback": "端口 {{oldPort}} 已被占用，本次运行改用 {{newPort}}。设置未更改，下次启动会重新尝试 {{oldPort}}。",
-        "automaticFallbackFailed": "混合代理端口自动切换失败：{{error}}",
-        "sharedWithClashVerge": "Clash Verge 正在运行，且使用相同的代理端口（{{port}}）。请在其中一个应用中更改端口，以便同时运行。"
+        "automaticFallbackFailed": "混合代理端口自动切换失败：{{error}}"
       }
     },
     "clashCore": {

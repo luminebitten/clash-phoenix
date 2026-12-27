@@ -313,8 +313,7 @@
         "saved": "Port ayarları kaydedildi",
         "saveFailed": "Port ayarları kaydedilemedi",
         "automaticFallback": "{{oldPort}} portu kullanımda olduğu için bu oturum {{newPort}} portunu kullanıyor. Ayarınız değişmedi ve sonraki başlatmada {{oldPort}} yeniden denenecek.",
-        "automaticFallbackFailed": "Karma proxy portu otomatik olarak değiştirilemedi: {{error}}",
-        "sharedWithClashVerge": "Clash Verge açık ve aynı proxy portunu ({{port}}) kullanıyor. İkisinin de çalışması için uygulamalardan birinde portu değiştirin."
+        "automaticFallbackFailed": "Karma proxy portu otomatik olarak değiştirilemedi: {{error}}"
       }
     },
     "clashCore": {

@@ -4,7 +4,7 @@ use crate::{
     config::Config,
     core::{handle::Handle, hotkey::Hotkey, lightweight, logger::Logger, notification::FrontendEvent},
     feat,
-    ui::{Snapshot, Store, Tone, Workspace},
+    ui::{Snapshot, Store, Workspace},
     utils::{
         dirs, resolve, server, startup,
         window_manager::{WindowManager, WindowState},
@@ -13,7 +13,7 @@ use crate::{
 use anyhow::{Context as _, Result};
 use gpui::{
     App, AppContext as _, AsyncApp, ClipboardItem, Entity, GraphicalEnvironment, QuitMode, Task, TaskExt as _,
-    TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, WindowingRequest, px, size,
+    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, WindowingRequest, px, size,
 };
 use gpui_component::{Root, Theme, ThemeMode, ThemeRegistry};
 use phoenix_logging::{Type, logging};
@@ -84,7 +84,7 @@ enum Event {
     Titlebar,
     SystemSettings(bool),
     TestList,
-    Notice(String, Tone),
+    Notice(String, bool),
     SystemNotification(gpui::SystemNotification),
     Exit { restart: bool },
 }
@@ -182,8 +182,8 @@ pub(crate) fn publish(event: FrontendEvent) {
     let _ = send(Event::Changed(event));
 }
 
-pub(crate) fn notice(message: String, tone: Tone) {
-    let _ = send(Event::Notice(message, tone));
+pub(crate) fn notice(message: String, error: bool) {
+    let _ = send(Event::Notice(message, error));
 }
 
 /// Stable per-event tags allow the OS to replace outdated state changes.
@@ -472,11 +472,11 @@ pub(crate) fn run() -> ExitCode {
                     Event::SystemNotification(notification) => {
                         cx.update(|cx| cx.show_system_notification(notification));
                     }
-                    Event::Notice(text, tone) => {
+                    Event::Notice(text, error) => {
                         if let Some((_, view)) = &desktop.main {
-                            view.update(cx, |view, cx| view.toast(text, tone, cx));
+                            view.update(cx, |view, cx| view.toast(text, error, cx));
                         } else {
-                            desktop.enqueue((text, tone));
+                            desktop.enqueue((text, error));
                         }
                     }
                     Event::Exit { restart } => {
@@ -508,13 +508,13 @@ pub(crate) fn run() -> ExitCode {
 struct Desktop {
     graphics: Option<Task<Result<()>>>,
     main: Option<(WindowHandle<Root>, Entity<Workspace>)>,
-    pending: std::collections::VecDeque<(String, Tone)>,
+    pending: std::collections::VecDeque<(String, bool)>,
     next_page: Option<crate::ui::Page>,
     show_core_settings: bool,
 }
 
 impl Desktop {
-    fn enqueue(&mut self, notice: (String, Tone)) {
+    fn enqueue(&mut self, notice: (String, bool)) {
         if self.pending.back() == Some(&notice) {
             return;
         }
@@ -608,19 +608,13 @@ impl Desktop {
                 .and_then(|g| g.bounds(cx))
                 .unwrap_or_else(|| WindowBounds::centered(None, size(px(940.), px(700.)), cx))
         });
-        // On X11 the minimum includes the shadow that the app draws around its window.
-        let shadow = if cx.update(|cx| cx.compositor_name()) == "X11" {
-            40.
-        } else {
-            0.
-        };
         let options = WindowOptions {
             window_bounds: Some(window_bounds),
             focus: !is_preview(),
             // Hover and chart inspection work without activating the window.
             // GPUI still draws on demand and applies power and thermal limits.
             inactive_frame_interval: None,
-            window_min_size: Some(size(px(520. + shadow), px(520. + shadow))),
+            window_min_size: Some(size(px(520.), px(520.))),
             app_id: Some(dirs::APP_ID.to_string()),
             titlebar: Some(TitlebarOptions {
                 title: Some("Clash Phoenix".into()),
@@ -628,8 +622,6 @@ impl Desktop {
                 appears_transparent: cfg!(windows),
                 ..Default::default()
             }),
-            // Linux desktops may still decide to draw the frame themselves.
-            window_decorations: Some(WindowDecorations::Client),
             // X11 accepts a per-window icon when the window is created.
             #[cfg(target_os = "linux")]
             icon: snapshot.window_icon(),
@@ -651,10 +643,9 @@ impl Desktop {
                     if show_core_settings {
                         crate::desktop::open_core_settings();
                     }
-                    for (text, tone) in pending.into_iter().chain(crate::ui::pending_notices()) {
-                        view.toast(text, tone, cx);
+                    for (text, error) in pending.into_iter().chain(crate::ui::pending_notices()) {
+                        view.toast(text, error, cx);
                     }
-                    crate::core::clash_verge::warn_about_shared_port();
                     cx.observe_window_activation(window, |view, window, cx| {
                         match_titlebar(window, cx);
                         let focused = window.is_window_active();
@@ -672,7 +663,6 @@ impl Desktop {
                         }
                         if focused {
                             lightweight::window_activated();
-                            crate::core::clash_verge::warn_about_shared_port();
                         }
                         if !is_preview() {
                             update_hotkeys(focused);
@@ -824,11 +814,6 @@ pub(crate) fn toggle_maximized(window: &Window) {
     // The borrowed HWND is live for this call. Resizing asynchronously keeps it out of the GPUI
     // update that handles the click.
     unsafe { ShowWindowAsync(handle.hwnd.get() as _, mode) };
-}
-
-#[cfg(not(windows))]
-pub(crate) fn toggle_maximized(window: &Window) {
-    window.zoom_window();
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

@@ -313,8 +313,7 @@
         "saved": "Port-Einstellungen gespeichert",
         "saveFailed": "Port-Einstellungen konnten nicht gespeichert werden",
         "automaticFallback": "Port {{oldPort}} ist belegt, daher läuft diese Sitzung auf {{newPort}}. Die Einstellung bleibt unverändert und {{oldPort}} wird beim nächsten Start erneut versucht.",
-        "automaticFallbackFailed": "Der automatische Wechsel des gemischten Proxy-Ports ist fehlgeschlagen: {{error}}",
-        "sharedWithClashVerge": "Clash Verge ist geöffnet und nutzt denselben Proxy-Port ({{port}}). Ändern Sie den Port in einer der Apps, damit beide laufen können."
+        "automaticFallbackFailed": "Der automatische Wechsel des gemischten Proxy-Ports ist fehlgeschlagen: {{error}}"
       }
     },
     "clashCore": {

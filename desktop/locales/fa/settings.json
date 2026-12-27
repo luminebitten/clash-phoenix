@@ -313,8 +313,7 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "پورت {{oldPort}} در حال استفاده بود، بنابراین این اجرا از {{newPort}} استفاده می‌کند. تنظیم شما تغییر نکرده و در اجرای بعدی {{oldPort}} دوباره امتحان می‌شود.",
-        "automaticFallbackFailed": "تغییر خودکار پورت پراکسی ترکیبی ناموفق بود: {{error}}",
-        "sharedWithClashVerge": "Clash Verge باز است و از همان پورت پراکسی ({{port}}) استفاده می‌کند. برای اجرای هر دو، پورت را در یکی از برنامه‌ها تغییر دهید."
+        "automaticFallbackFailed": "تغییر خودکار پورت پراکسی ترکیبی ناموفق بود: {{error}}"
       }
     },
     "clashCore": {

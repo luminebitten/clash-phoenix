@@ -10,7 +10,10 @@ mod target;
 
 pub use checks::CheckArgs;
 pub use cli::{Cli, Command, PackageArgs, PrepareArgs, parse_args, usage_text};
-pub use config::{BuildProfile, DesktopManifest, ProductMetadata, WorkspaceLayout};
+pub use config::{
+    BuildProfile, DesktopManifest, ProductMetadata, ServiceDependency, ServiceRelease, WorkspaceLayout,
+    parse_mihomo_version_from_changelog, resolve_service_release,
+};
 pub use package::{PackageOutput, package};
 pub use prepare::{PrepareReport, prepare};
 pub use target::{TargetArch, TargetOs, TargetSpec};

@@ -40,7 +40,7 @@ fn windows(
     dist: &Path,
 ) -> Result<Vec<PathBuf>> {
     let stage = layout.profile_dir(target, BuildProfile::Release);
-    let hash = sha256_file(&stage.join(target.binary_name(ProductMetadata::DEFAULT.core_binary_name)))?;
+    let hash = sha256_file(&stage.join("verge-mihomo.exe"))?;
     let arch = target.arch.label();
     let version = &manifest.version;
     let numeric = version.split(['-', '+']).next().context("missing version")?;
@@ -141,6 +141,8 @@ fn linux(
     let root = work.0.join("root");
     let release = layout.profile_dir(target, BuildProfile::Release);
     let product = ProductMetadata::DEFAULT;
+    // The helpers retain their protocol-defined names. Keep them out of
+    // /usr/bin so both Phoenix and the original client can be installed.
     let private = root.join("usr/lib/clash-phoenix");
     for name in [product.binary_name, product.core_binary_name]
         .into_iter()

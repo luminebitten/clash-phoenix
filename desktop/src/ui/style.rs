@@ -622,8 +622,6 @@ fn populate_theme(scheme: Scheme, font_family: Option<&str>, theme: &mut Theme) 
     theme.colors.status_bar = paper;
     theme.colors.status_bar_border = border;
     theme.colors.window_border = border;
-    // Only used where the app draws its own window frame.
-    theme.window_radius = px(10.);
 
     theme.colors.list = paper;
     theme.colors.list_even = color(p.highlight_low);

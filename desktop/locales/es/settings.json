@@ -313,8 +313,7 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "El puerto {{oldPort}} está en uso, por lo que esta sesión usa {{newPort}}. Tu configuración no ha cambiado y se volverá a intentar {{oldPort}} en el próximo inicio.",
-        "automaticFallbackFailed": "Error al cambiar automáticamente el puerto proxy mixto: {{error}}",
-        "sharedWithClashVerge": "Clash Verge está abierto y usa el mismo puerto de proxy ({{port}}). Cambia el puerto en una de las aplicaciones para que ambas funcionen."
+        "automaticFallbackFailed": "Error al cambiar automáticamente el puerto proxy mixto: {{error}}"
       }
     },
     "clashCore": {

@@ -262,12 +262,14 @@ pub(super) fn icon(path: impl Into<SharedString>, size: f32, target: f32, radius
 }
 
 impl LiveIcon {
+    #[cfg(windows)]
     pub(super) const fn tint(mut self, tint: Hsla) -> Self {
         self.tint = tint;
         self
     }
 
     /// The icon's own color once the highlight is behind it.
+    #[cfg(windows)]
     pub(super) const fn over(mut self, over: Hsla) -> Self {
         self.over = over;
         self

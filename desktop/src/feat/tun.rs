@@ -53,9 +53,8 @@ pub async fn reconcile_startup_tun_availability() {
     );
     // Write the preference only: a patch would reach update_config_checked, which with no Core to
     // reload starts one ahead of the rest of startup, and rolls the write back if that fails.
-    match Config::disable_tun_and_persist().await {
-        Ok(()) => Handle::notice(NoticeStatus::TunModeAutoDisabled, ""),
-        Err(error) => logging!(error, Type::Setup, "failed to turn TUN mode off at startup: {error:#}"),
+    if let Err(error) = Config::disable_tun_and_persist().await {
+        logging!(error, Type::Setup, "failed to turn TUN mode off at startup: {error:#}");
     }
 }
 

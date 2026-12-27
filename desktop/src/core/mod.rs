@@ -1,7 +1,6 @@
 pub mod auto_backup;
 pub mod autostart;
 pub mod backup;
-pub(crate) mod clash_verge;
 pub mod hotkey;
 pub mod lightweight;
 pub mod listener;

@@ -56,7 +56,6 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     menu::{ContextMenuExt as _, PopupMenuItem},
 };
-pub(crate) use kit::Tone;
 use kit::{column, error, row, run};
 use locale::{t, tr_dynamic};
 use phoenix_task::draft::SharedDraft;
@@ -194,7 +193,7 @@ pub(crate) fn new_version_label(version: &str) -> String {
 #[derive(PartialEq, Eq)]
 struct Toast {
     text: String,
-    tone: Tone,
+    error: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -269,8 +268,6 @@ impl Workspace {
             desktop::match_titlebar(window, cx);
         })
         .detach();
-        cx.observe_button_layout_changed(window, |_, window, _| window.refresh())
-            .detach();
         cx.observe_keystrokes(|view, event, window, cx| {
             if view.autoscroll.stop() {
                 cx.notify();
@@ -642,8 +639,8 @@ impl Workspace {
                 ..
             } if self.page != Page::Settings => self.refresh(cx),
             FrontendEvent::NoticeMessage { status, message } => {
-                if let Some((text, tone)) = describe_notice(status, &message) {
-                    self.toast(text, tone, cx);
+                if let Some((text, failure)) = describe_notice(status, &message) {
+                    self.toast(text, failure, cx);
                 }
             }
             FrontendEvent::RunStateChanged { state } => {
@@ -742,8 +739,8 @@ impl Workspace {
         self.update_meter(cx);
     }
 
-    pub(crate) fn toast(&mut self, text: String, tone: Tone, cx: &mut Context<Self>) {
-        let next = Toast { text, tone };
+    pub(crate) fn toast(&mut self, text: String, error: bool, cx: &mut Context<Self>) {
+        let next = Toast { text, error };
         if self.notices.back() == Some(&next) {
             return;
         }
@@ -769,7 +766,7 @@ impl Workspace {
             return;
         }
         let Some(current) = self.notices.front() else { return };
-        let seconds = if current.tone == Tone::Success { 4 } else { 10 };
+        let seconds = if current.error { 10 } else { 4 };
         self.toast_timeout = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(seconds)).await;
             let _ = this.update(cx, Self::dismiss_notice);
@@ -959,7 +956,7 @@ impl Workspace {
     }
 
     fn compact(&self, window: &Window) -> bool {
-        let size = crate::ui::caption::viewport(window);
+        let size = window.viewport_size();
         self.collapsed || size.width < px(760.) || size.height < px(570.)
     }
 
@@ -985,7 +982,7 @@ impl Render for Sidebar {
                 Self::navigation(
                     workspace,
                     workspace.compact(window),
-                    crate::ui::caption::viewport(window).height.into(),
+                    window.viewport_size().height.into(),
                     cx,
                 )
             })
@@ -1010,23 +1007,18 @@ impl Sidebar {
         };
         let update = SilentUpdater::global().ready_version();
         let show_finder = !compact && available_height >= 645.;
-        // Only the bird takes clicks. The name beside it moves the window.
-        let logo = div()
-            .id("brand")
-            .flex_shrink_0()
-            .child(img(brand::image(cx)).size(px(40.)))
-            .when(logo_action != "none", |logo| {
-                logo.occlude()
-                    .cursor_pointer()
-                    .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
-                    .on_click(cx.listener(|view, _, window, cx| view.click_logo(window, cx)))
-            });
         let brand = row()
+            .id("brand")
             .h(px(68.))
             .gap(px(8.))
             .flex_shrink_0()
+            .when_else(logo_action == "none", caption::drag, |logo| {
+                logo.cursor_pointer()
+                    .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
+                    .on_click(cx.listener(|view, _, window, cx| view.click_logo(window, cx)))
+            })
             .when_else(compact, |d| d.justify_center(), |d| d.pl(px(17.)))
-            .child(logo)
+            .child(img(brand::image(cx)).size(px(40.)).flex_shrink_0())
             .when(!compact, |d| {
                 d.child(
                     row()
@@ -1170,11 +1162,10 @@ impl Sidebar {
 
 impl Workspace {
     fn toast_view(&self, toast: &Toast, cx: &Context<Self>) -> Div {
-        let color = toast.tone.color(cx);
-        let symbol = if toast.tone == Tone::Success {
-            "circle-check"
+        let color = if toast.error {
+            cx.theme().danger
         } else {
-            "circle-alert"
+            cx.theme().success
         };
         let position = self.snapshot.verge.notice_position.as_deref().unwrap_or("top-right");
         // Up there it would cover the buttons of a problem.
@@ -1195,7 +1186,11 @@ impl Workspace {
             .bg(cx.theme().background)
             .border_1()
             .border_color(color.opacity(0.42))
-            .child(icon(symbol, 18., color))
+            .child(icon(
+                if toast.error { "circle-alert" } else { "circle-check" },
+                18.,
+                color,
+            ))
             .child(
                 div()
                     .flex_1()
@@ -1228,12 +1223,8 @@ impl Render for NavDrag {
     }
 }
 
-/// Space above the page header.
-const MAIN_INSET: f32 = 5.;
-
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        caption::sync(window, cx);
         let compact = self.compact(window);
         let mut main = column()
             .relative()
@@ -1242,7 +1233,7 @@ impl Render for Workspace {
             .h_full()
             .overflow_hidden()
             .gap_0()
-            .pt(px(MAIN_INSET))
+            .pt(px(5.))
             .pr(px(1.));
         if let Some(page) = &self.active_view {
             // Meter samples should not reconstruct an unrelated list, form or editor.
@@ -1259,9 +1250,9 @@ impl Render for Workspace {
         if let Some(toast) = self.notices.front() {
             main = main.child(self.toast_view(toast, cx));
         }
-        let corners = caption::corners(cx);
+        #[cfg(windows)]
         let controls = caption::controls(window, cx);
-        caption::rounded(div(), corners)
+        let root = div()
             .flex()
             .size_full()
             .overflow_hidden()
@@ -1270,7 +1261,6 @@ impl Render for Workspace {
             .font_family(cx.theme().font_family.clone())
             .text_size(px(16.))
             .line_height(px(24.))
-            .children(caption::strip(MAIN_INSET + kit::HEADER_HEIGHT, window, cx))
             .child(
                 column()
                     .h_full()
@@ -1281,8 +1271,6 @@ impl Render for Workspace {
                     .when(!compact, |side| {
                         side.border_r_1().border_color(cx.theme().foreground.alpha(0.06))
                     })
-                    .rounded_tl(corners.top_left)
-                    .rounded_bl(corners.bottom_left)
                     .bg(style::paper(cx))
                     .child(
                         self.sidebar
@@ -1300,9 +1288,10 @@ impl Render for Workspace {
                         )
                     }),
             )
-            .child(main)
-            .children(controls)
-            .child(self.autoscroll.listener(cx))
+            .child(main);
+        #[cfg(windows)]
+        let root = root.child(controls);
+        root.child(self.autoscroll.listener(cx))
             .children(self.autoscroll.marker(cx))
     }
 }
@@ -1317,10 +1306,10 @@ fn with_detail(text: String, detail: &str) -> String {
 
 /// Text for a backend notice, following the original frontend's notice table. Notices with
 /// pending state are taken here, so a notice is shown at most once; `None` means nothing to show.
-pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(String, Tone)> {
+pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(String, bool)> {
     use NoticeStatus as S;
-    let error = |text: gpui::SharedString| Some((with_detail(text.to_string(), message), Tone::Error));
-    let info = |text: gpui::SharedString| Some((with_detail(text.to_string(), message), Tone::Success));
+    let error = |text: gpui::SharedString| Some((with_detail(text.to_string(), message), true));
+    let info = |text: gpui::SharedString| Some((with_detail(text.to_string(), message), false));
     let raw = |fallback: &str| {
         Some((
             if message.is_empty() {
@@ -1328,7 +1317,7 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
             } else {
                 message.to_owned()
             },
-            Tone::Error,
+            true,
         ))
     };
     match status {
@@ -1336,7 +1325,7 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
             desktop::navigate(Page::Profiles);
             Some((
                 t!("shared.feedback.notifications.importSubscriptionSuccess").to_string(),
-                Tone::Success,
+                false,
             ))
         }
         S::ImportSubUrlError => {
@@ -1352,11 +1341,11 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
                     t!("settings.feedback.errors.clash.serviceCoreStopped").to_string(),
                     &detail,
                 ),
-                Tone::Error,
+                true,
             ),
             crate::core::manager::CoreFailure::StartFailed(detail) => (
                 with_detail(t!("settings.feedback.errors.clash.startFailed").to_string(), &detail),
-                Tone::Error,
+                true,
             ),
         }),
         S::ServiceCoreRepairRequired => {
@@ -1372,7 +1361,7 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
                     "{} {command}",
                     t!("settings.feedback.notifications.clashService.appDataNotOwned")
                 ),
-                Tone::Error,
+                true,
             )
         }),
         S::ServiceCoreSidecarFallback => {
@@ -1383,7 +1372,7 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
                         &t!("settings.feedback.notifications.clashService.permissionFallback"),
                         &[("{{reason}}", &reason)],
                     ),
-                    Tone::Error,
+                    true,
                 )),
                 N::NotAutoStarted => {
                     desktop::open_core_settings();
@@ -1391,23 +1380,19 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
                 }
                 N::Unavailable => Some((
                     t!("settings.feedback.notifications.clashService.sidecarFallback").to_string(),
-                    Tone::Error,
+                    true,
                 )),
             }
         }
-        S::DnsOverrideAutoDisabled => crate::config::dns::take_dns_override_notice().then(|| {
-            (
-                t!("settings.modals.dns.protection.autoDisabled").to_string(),
-                Tone::Success,
-            )
-        }),
+        S::DnsOverrideAutoDisabled => crate::config::dns::take_dns_override_notice()
+            .then(|| (t!("settings.modals.dns.protection.autoDisabled").to_string(), false)),
         S::EnhanceDiscardedKeys => crate::enhance::take_discarded_keys_notice().map(|keys| {
             (
                 format::template(
                     &t!("profiles.page.feedback.notices.discardedKeys"),
                     &[("{{keys}}", &keys)],
                 ),
-                Tone::Error,
+                true,
             )
         }),
         S::EnhanceRetiredKeys => crate::enhance::take_retired_keys_notice().map(|keys| {
@@ -1416,7 +1401,7 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
                     &t!("profiles.page.feedback.notices.retiredKeys"),
                     &[("{{keys}}", &keys)],
                 ),
-                Tone::Error,
+                true,
             )
         }),
         S::TunModeAutoDisabled => info(t!("settings.sections.system.notifications.tunMode.autoDisabled")),
@@ -1434,7 +1419,7 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
                     &t!("settings.modals.clashPort.messages.automaticFallback"),
                     &[("{{oldPort}}", old), ("{{newPort}}", new)],
                 ),
-                Tone::Warning,
+                false,
             ))
         }
         S::MixedPortFallbackError => Some((
@@ -1442,20 +1427,13 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
                 &t!("settings.modals.clashPort.messages.automaticFallbackFailed"),
                 &[("{{error}}", message)],
             ),
-            Tone::Error,
-        )),
-        S::ProxyPortSharedWithClashVerge => Some((
-            format::template(
-                &t!("settings.modals.clashPort.messages.sharedWithClashVerge"),
-                &[("{{port}}", message)],
-            ),
-            Tone::Warning,
+            true,
         )),
         S::ConfigValidateBootError => error(t!("shared.feedback.validation.config.bootFailed")),
         S::ConfigValidateError => error(t!("shared.feedback.validation.config.failed")),
         S::ConfigValidateProcessTerminated => Some((
             t!("shared.feedback.validation.config.processTerminated").to_string(),
-            Tone::Error,
+            true,
         )),
         S::ConfigValidateScriptError => error(t!("shared.feedback.validation.script.fileError")),
         S::ConfigValidateScriptSyntaxError => error(t!("shared.feedback.validation.script.syntaxError")),
@@ -1470,7 +1448,7 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
 }
 
 /// Notices raised before the window could listen, read once it opens.
-pub(crate) fn pending_notices() -> Vec<(String, Tone)> {
+pub(crate) fn pending_notices() -> Vec<(String, bool)> {
     use NoticeStatus as S;
     let mut notices: Vec<_> = [
         S::DnsOverrideAutoDisabled,
@@ -1485,7 +1463,7 @@ pub(crate) fn pending_notices() -> Vec<(String, Tone)> {
     if crate::config::take_core_fallback_notice() {
         notices.push((
             t!("settings.feedback.notifications.clash.coreFallback").to_string(),
-            Tone::Success,
+            false,
         ));
     }
     notices

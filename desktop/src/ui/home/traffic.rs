@@ -366,11 +366,7 @@ impl Render for Traffic {
             ));
         }
         // Keep transfer rates and totals aligned across rows at desktop widths.
-        let per_row = if crate::ui::caption::viewport(window).width >= px(900.) {
-            3
-        } else {
-            2
-        };
+        let per_row = if window.viewport_size().width >= px(900.) { 3 } else { 2 };
         let mut grid = column().w_full().gap(px(8.));
         let mut tiles = tiles.into_iter().peekable();
         while tiles.peek().is_some() {
