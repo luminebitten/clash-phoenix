@@ -864,32 +864,38 @@ impl Connections {
                         }))
                 }),
             );
-        row()
+        column()
             .w_full()
             .pt(px(8.))
             .pb(px(4.))
             .px(px(10.))
             .gap(px(8.))
-            .flex_wrap()
             .flex_shrink_0()
-            .child(tabs)
-            .when(!usage && !self.table, |d| d.child(order))
-            .when(!usage, |d| d.child(protocol))
-            .child(div().min_w(px(170.)).flex_1().child(self.search.clone()))
-            .when(!usage && self.table, |d| {
-                d.child(
-                    icon_button(
-                        "columns",
-                        "ViewColumnRounded",
-                        t!("connections.components.columnManager.title"),
-                        cx,
-                    )
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.manage = !view.manage;
-                        cx.notify();
-                    })),
-                )
-            })
+            .child(
+                row()
+                    .w_full()
+                    .min_w_0()
+                    .gap(px(8.))
+                    .flex_wrap()
+                    .child(tabs)
+                    .when(!usage && !self.table, |d| d.child(order))
+                    .when(!usage, |d| d.child(protocol))
+                    .when(!usage && self.table, |d| {
+                        d.child(
+                            icon_button(
+                                "columns",
+                                "ViewColumnRounded",
+                                t!("connections.components.columnManager.title"),
+                                cx,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.manage = !view.manage;
+                                cx.notify();
+                            })),
+                        )
+                    }),
+            )
+            .child(div().w_full().min_w_0().child(self.search.clone()))
     }
 
     fn columns(&self, cx: &Context<Self>) -> Div {
