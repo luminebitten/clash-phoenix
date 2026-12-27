@@ -6,16 +6,13 @@ use crate::core::handle::Handle;
 use crate::core::notify::NoticeStatus;
 use crate::utils::dirs;
 use crate::{
-    config::{Config, CoreFamily, IProfiles, IVerge, PrfItem, profiles::current_mapping},
+    config::{Config, IProfiles, IVerge, PrfItem, profiles::current_mapping},
     constants,
 };
 use anyhow::{Context as _, Result};
 use parking_lot::Mutex;
 use phoenix_config_render::dns_policy::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
-use phoenix_config_render::{
-    ChainItem, CoreDialect, RenderChain, RenderProfile, RenderSettings, RenderedConfig, ResultLog, adapt_to_core,
-    render,
-};
+use phoenix_config_render::{ChainItem, RenderChain, RenderProfile, RenderSettings, RenderedConfig, ResultLog, render};
 use serde_yaml_ng::Mapping;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -246,12 +243,6 @@ pub async fn render_runtime_config(
     if let Ok(item) = profiles.get_item(profile_uid) {
         proxy_chain::apply(&mut config, item);
     }
-    let dialect = match verge.get_valid_clash_core().family() {
-        CoreFamily::Mihomo => CoreDialect::Mihomo,
-        CoreFamily::ClashRs => CoreDialect::ClashRs,
-        CoreFamily::Meow => CoreDialect::Meow,
-    };
-    adapt_to_core(&mut config, dialect);
     DISCARDED_KEYS_NOTICE.report(discarded_keys);
     RETIRED_KEYS_NOTICE.report(retired_keys);
 

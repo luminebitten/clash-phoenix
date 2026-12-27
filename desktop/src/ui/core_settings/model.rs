@@ -31,12 +31,13 @@ pub(super) enum CoreCheck {
 }
 
 impl CoreCheck {
-    pub(super) fn update_for(&self, status: &CoreStatus, running_version: Option<&str>) -> Option<&str> {
+    pub(super) fn update_for(&self, status: &CoreStatus) -> Option<&str> {
         let Self::Found(latest) = self else {
             return None;
         };
-        // Upgrade replaces the file and compares its -v output. The controller can report a different build.
-        let version = status.version.as_deref().or(running_version);
+        // Upgrade replaces the file, so only its own version counts. The Service runs a copy of it, which can still be
+        // fine when the file no longer starts.
+        let version = status.version.as_deref();
         (status.installed && !version.is_some_and(|v| feat::is_latest_core(status.core, v, latest)))
             .then_some(latest.as_str())
     }
@@ -424,8 +425,8 @@ mod tests {
             [ClashCore::Mihomo, ClashCore::Meow]
         );
         let found = CoreCheck::Found("0.33.3".into());
-        assert_eq!(found.update_for(&statuses[1], None), None);
-        assert_eq!(found.update_for(&statuses[2], None), Some("0.33.3"));
+        assert_eq!(found.update_for(&statuses[1]), None);
+        assert_eq!(found.update_for(&statuses[2]), Some("0.33.3"));
     }
 
     #[test]
@@ -435,12 +436,12 @@ mod tests {
             installed: true,
             version: Some("0.33.3-alpha+d92890d".into()),
         };
-        assert_eq!(CoreCheck::Checking.update_for(&status, None), None);
-        assert_eq!(CoreCheck::Failed("offline".into()).update_for(&status, None), None);
+        assert_eq!(CoreCheck::Checking.update_for(&status), None);
+        assert_eq!(CoreCheck::Failed("offline".into()).update_for(&status), None);
         let current = CoreCheck::Found("alpha+d92890d".into());
-        assert_eq!(current.update_for(&status, Some("0.33.3")), None);
+        assert_eq!(current.update_for(&status), None);
         assert_eq!(
-            CoreCheck::Found("alpha+badc0de".into()).update_for(&status, None),
+            CoreCheck::Found("alpha+badc0de".into()).update_for(&status),
             Some("alpha+badc0de")
         );
     }

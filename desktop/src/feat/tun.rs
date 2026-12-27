@@ -51,6 +51,7 @@ async fn report_missing_tun() {
     let Some(watched) = manager.current_core_readiness_generation() else {
         return;
     };
+    let mut is_off = false;
     for _ in 0..TUN_START_CHECKS {
         tokio::time::sleep(TUN_START_CHECK_INTERVAL).await;
         let wanted = Config::verge().await.data_arc().enable_tun_mode.unwrap_or(false);
@@ -58,11 +59,16 @@ async fn report_missing_tun() {
         if !wanted || !RUN_STATE.state().tun_capable() || manager.current_core_readiness_generation() != Some(watched) {
             return;
         }
-        if let Ok(config) = Handle::mihomo().get_base_config().await
-            && config.tun.is_none_or(|tun| tun.enable)
-        {
-            return;
+        // A request that failed says nothing about TUN.
+        if let Ok(config) = Handle::mihomo().get_base_config().await {
+            if config.tun.is_none_or(|tun| tun.enable) {
+                return;
+            }
+            is_off = true;
         }
+    }
+    if !is_off {
+        return;
     }
     let core = Config::verge().await.data_arc().get_valid_clash_core().display_name();
     logging!(error, Type::Core, "{core} runs without the TUN it was asked to start");

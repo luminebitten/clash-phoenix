@@ -17,10 +17,12 @@ pub(super) fn ensure_startup_reconciled() -> Result<()> {
     Ok(())
 }
 
-/// No core of an earlier service runs any more.
-async fn finish_reconciliation() {
+/// Call once no core of an earlier service runs any more; `core` is the process ID of the last one.
+async fn finish_reconciliation(core: Option<u32>) {
     #[cfg(windows)]
-    crate::core::manager::restore_adapter_dns(None).await;
+    crate::core::manager::restore_adapter_dns(core).await;
+    #[cfg(not(windows))]
+    let _ = core;
     STARTUP_RECONCILED.store(true, Ordering::Release);
 }
 
@@ -29,7 +31,7 @@ pub async fn reconcile_service_startup() -> Result<()> {
     info!("Running service startup reconciliation");
 
     let Some(record) = read_core_runtime_record().await? else {
-        finish_reconciliation().await;
+        finish_reconciliation(None).await;
         return Ok(());
     };
 
@@ -44,10 +46,12 @@ pub async fn reconcile_service_startup() -> Result<()> {
         terminate_process_if_identity(record.pid, &record.identity, CORE_TERM_GRACE).await?;
         cleanup_core_socket(&record.ipc_path).await;
         remove_core_runtime_record().await;
-        finish_reconciliation().await;
+        finish_reconciliation(Some(record.pid)).await;
         return Ok(());
     }
 
+    // Another process may have the ID by now, and children of its own.
+    let core = current_identity.is_none().then_some(record.pid);
     if let Some(current_identity) = current_identity {
         warn!(
             "Runtime PID {} now belongs to a different process ({:?}); refusing to terminate it",
@@ -65,6 +69,6 @@ pub async fn reconcile_service_startup() -> Result<()> {
     }
 
     remove_core_runtime_record().await;
-    finish_reconciliation().await;
+    finish_reconciliation(core).await;
     Ok(())
 }

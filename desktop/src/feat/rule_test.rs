@@ -145,11 +145,13 @@ async fn global_node(source: SocketAddr) -> Option<String> {
 /// Clash Rust and Meow word their logs differently, but describe an open connection like Mihomo does.
 async fn answer_from_connection(source: SocketAddr, mode: &ClashMode) -> Option<Answer> {
     let connection = probe_connection(source).await?;
-    let policy = connection.chains.last()?.clone();
-    let decision = match (mode, connection.rule.as_str()) {
-        (ClashMode::Rule, "") => Decision::NoMatch,
-        (ClashMode::Rule, rule) => matched(rule, &connection.rule_payload),
-        _ => Decision::Bypass,
+    let group = connection.chains.last()?.clone();
+    let (decision, policy) = match (mode, connection.rule.as_str()) {
+        (ClashMode::Rule, "") => (Decision::NoMatch, group),
+        (ClashMode::Rule, rule) => (matched(rule, &connection.rule_payload), group),
+        // The answer names the mode here, as the log of Mihomo does.
+        (ClashMode::Direct, _) => (Decision::Bypass, "DIRECT".to_owned()),
+        _ => (Decision::Bypass, "GLOBAL".to_owned()),
     };
     Some(Answer {
         decision,

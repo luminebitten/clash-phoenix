@@ -1,6 +1,6 @@
 use gpui::{
-    Context, Div, FontWeight, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, Window, div, img,
-    prelude::FluentBuilder as _, px, relative,
+    Context, Div, FontWeight, InteractiveElement as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, img, prelude::FluentBuilder as _, px, relative,
 };
 use gpui_component::{ActiveTheme as _, Disableable as _, button::ButtonVariants as _};
 
@@ -90,7 +90,7 @@ impl CoreSettings {
         let switching = self.changing_core == Some(core);
         let check = self.checks.get(&core);
         let running_version = if selected { self.running_version() } else { None };
-        let latest = check.and_then(|check| check.update_for(status, running_version));
+        let latest = check.and_then(|check| check.update_for(status));
         let version = if latest.is_some() {
             status.version.as_deref().or(running_version)
         } else {
@@ -153,7 +153,13 @@ impl CoreSettings {
 
         let row = kit::row().gap_1().min_w_0();
         let mut row = if selected {
-            row.child(identity)
+            row.child(
+                identity
+                    .id("core-current")
+                    .role(gpui::Role::RadioButton)
+                    .aria_label(format!("{} · {detail}", core.display_name()))
+                    .aria_toggled(gpui::Toggled::True),
+            )
         } else {
             row.child(
                 gpui_base::Button::new(core.id())

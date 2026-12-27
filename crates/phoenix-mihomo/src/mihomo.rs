@@ -356,13 +356,13 @@ impl Mihomo {
     }
 
     /// Points requests at the core listening on `socket_path`, which was started with `secret`.
-    /// Keeps the current endpoint when no client can be built for the new one.
+    /// Keeps the current endpoint when no client can be built for the new one. A secret that no header can carry is
+    /// left out, because most cores do not ask for it on a local socket.
     pub fn update_endpoint<S: Into<String>>(&self, socket_path: S, secret: Option<&str>) -> Result<()> {
         let socket_path = socket_path.into();
         let authorization = secret
             .filter(|secret| !secret.is_empty())
-            .map(MihomoContext::bearer)
-            .transpose()?;
+            .and_then(|secret| MihomoContext::bearer(secret).ok());
         let client = Ok(MihomoContext::build_client(&socket_path)?);
         self.ctx.store(Arc::new(MihomoContext {
             socket_path,
@@ -840,9 +840,14 @@ mod tests {
         for status in statuses {
             pipe.connect().await?;
             let next = ServerOptions::new().create(name)?;
-            let mut request = vec![0_u8; 4096];
-            let len = pipe.read(&mut request).await?;
-            requests.push(String::from_utf8_lossy(&request[..len]).into_owned());
+            let mut request = String::new();
+            // The body may come in a write of its own.
+            while !(request.ends_with('}') || request.ends_with("\r\n\r\n") && !request.contains("content-length")) {
+                let mut part = [0_u8; 1024];
+                let len = pipe.read(&mut part).await?;
+                request.push_str(&String::from_utf8_lossy(&part[..len]));
+            }
+            requests.push(request);
             let response = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             pipe.write_all(response.as_bytes()).await?;
             pipe = next;
@@ -895,7 +900,6 @@ mod tests {
         assert!(app.update_endpoint("", None).is_err());
         assert!(app.update_endpoint("phoenix-test", None).is_ok());
         assert!(app.update_endpoint("", None).is_err());
-        assert!(app.update_endpoint("phoenix-other", Some("line\nbreak")).is_err());
         assert!(request(&app));
         assert_eq!(app.ctx.load().socket_path, "phoenix-test");
     }
@@ -913,6 +917,8 @@ mod tests {
         assert_eq!(sent(&app)?, None);
         app.update_endpoint("phoenix-test", Some("pass wörd"))?;
         assert_eq!(sent(&app)?, Some("Bearer pass wörd".as_bytes().to_vec()));
+        app.update_endpoint("phoenix-test", Some("line\nbreak"))?;
+        assert_eq!(sent(&app)?, None);
         app.update_endpoint("phoenix-test", Some(""))?;
         assert_eq!(sent(&app)?, None);
         Ok(())

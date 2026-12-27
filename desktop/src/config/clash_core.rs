@@ -1,3 +1,5 @@
+use phoenix_config_render::CoreDialect;
+
 /// A core the app can run. Settings store [`Self::id`], which is also the name of the executable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClashCore {
@@ -15,6 +17,16 @@ pub enum CoreFamily {
     Mihomo,
     ClashRs,
     Meow,
+}
+
+impl CoreFamily {
+    pub(crate) const fn dialect(self) -> CoreDialect {
+        match self {
+            Self::Mihomo => CoreDialect::Mihomo,
+            Self::ClashRs => CoreDialect::ClashRs,
+            Self::Meow => CoreDialect::Meow,
+        }
+    }
 }
 
 impl ClashCore {

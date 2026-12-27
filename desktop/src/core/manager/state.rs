@@ -422,14 +422,18 @@ impl CoreManager {
             });
         }
         #[cfg(windows)]
-        if let Err(error) = adapter_dns_record()
-            .and_then(|record| phoenix_service::adapter_dns::save(&record, command.as_std().get_program().as_ref()))
         {
-            logging!(
-                warn,
-                Type::Core,
-                "failed to record the DNS servers of the network adapters: {error}"
-            );
+            use phoenix_service::adapter_dns::{replaces_servers, save};
+
+            let core = command.as_std().get_program().as_ref();
+            if let Err(error) = adapter_dns_record().and_then(|record| save(&record, core)) {
+                let error = anyhow::anyhow!(error).context("failed to record the DNS servers of the network adapters");
+                // Without admin rights there is no TUN, and the core cannot change them.
+                if replaces_servers(core) && crate::core::runstate::RUN_STATE.state().is_admin {
+                    return Err(error);
+                }
+                logging!(warn, Type::Core, "{error:#}");
+            }
         }
         let mut child = command.spawn().map_err(|error| {
             anyhow::anyhow!(
@@ -548,6 +552,8 @@ impl CoreManager {
         #[cfg(target_os = "windows")]
         {
             use crate::constants::timing;
+            // Left by a sidecar whose end nobody saw. The service only knows the record of its own cores.
+            restore_adapter_dns(None).await;
             retry_service_start(timing::SERVICE_START_RETRIES, timing::SERVICE_START_RETRY_DELAY, || {
                 service::run_core_by_service(runtime)
             })

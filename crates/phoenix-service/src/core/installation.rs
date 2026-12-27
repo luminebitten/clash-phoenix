@@ -12,7 +12,10 @@ pub(super) async fn inspect(
     requirements: &[CoreRequirement],
     include_service_digest: bool,
 ) -> anyhow::Result<InstallationStatus> {
-    anyhow::ensure!(requirements.len() <= 2, "at most two cores can be inspected");
+    anyhow::ensure!(
+        requirements.len() <= crate::CORE_NAMES.len(),
+        "more cores than there are names to inspect"
+    );
     let recovering = match load_active_owner().await? {
         Some(owner) => load_owner_desired_state(&owner.owner_key).await?.core_should_be_running,
         None => false,

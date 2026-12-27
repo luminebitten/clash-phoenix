@@ -75,12 +75,11 @@ fn adapt_to_clash_rs(config: &mut Mapping) {
 fn adapt_to_meow(config: &mut Mapping) {
     // Unless told otherwise, Meow records which sites and apps used how much traffic for 62 days.
     // Phoenix has its own history, which stays off until the user starts it.
-    if !config.contains_key("traffic-ledger") {
-        config.insert(
-            "traffic-ledger".into(),
-            Mapping::from_iter([("enable".into(), false.into())]).into(),
-        );
+    let mut ledger = take_mapping(config, "traffic-ledger");
+    if !ledger.contains_key("enable") {
+        ledger.insert("enable".into(), false.into());
     }
+    config.insert("traffic-ledger".into(), ledger.into());
 
     if !config.get("tun").is_some_and(Value::is_mapping) {
         return;
@@ -289,6 +288,7 @@ mod tests {
     fn only_meow_is_told_not_to_record_traffic_and_a_profile_can_still_ask_for_it() {
         let off = mapping("{mode: rule, traffic-ledger: {enable: false}}");
         assert_eq!(adapted("mode: rule", CoreDialect::Meow), off);
+        assert_eq!(adapted("{mode: rule, traffic-ledger: {}}", CoreDialect::Meow), off);
         let on = "traffic-ledger: {enable: true}";
         assert_eq!(adapted(on, CoreDialect::Meow), mapping(on));
         assert_eq!(adapted("mode: rule", CoreDialect::ClashRs), mapping("mode: rule"));

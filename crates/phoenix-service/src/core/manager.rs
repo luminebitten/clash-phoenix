@@ -567,6 +567,9 @@ impl CoreManager {
                     Ok(status) => status,
                     Err(error) => {
                         warn!("Failed to wait for core process: {}", error);
+                        if let Err(error) = current_guard.terminate(Duration::ZERO).await {
+                            warn!("{error:#}");
+                        }
                         recovery_exhausted = true;
                         break;
                     }
@@ -772,7 +775,11 @@ pub async fn run_with_logging(bin_path: &str, args: &[String], owner: &OwnerIden
             return Err(anyhow!("Windows core requires a Windows owner identity"));
         };
         if let Err(error) = adapter_dns_record().and_then(|record| crate::adapter_dns::save(&record, bin_path)) {
-            warn!("Failed to record the DNS servers of the network adapters: {error}");
+            let error = anyhow!(error).context("failed to record the DNS servers of the network adapters");
+            if crate::adapter_dns::replaces_servers(bin_path) {
+                return Err(error);
+            }
+            warn!("{error:#}");
         }
         Command::new(bin_path)
             .kill_on_drop(true)

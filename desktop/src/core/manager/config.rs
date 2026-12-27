@@ -203,6 +203,7 @@ impl CoreManager {
 
         Config::runtime().await.replace_draft(IRuntime {
             config: Some(clash_config.to_owned()),
+            written_tun: None,
             dns_override: None,
             exists_keys: HashSet::new(),
             chain_logs: Default::default(),

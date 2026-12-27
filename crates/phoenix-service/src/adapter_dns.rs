@@ -9,8 +9,12 @@ use std::{collections::BTreeMap, io, path::Path};
 use windows_registry::LOCAL_MACHINE;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_PROC_NOT_FOUND},
-    NetworkManagement::IpHelper::{
-        DNS_INTERFACE_SETTINGS, DNS_INTERFACE_SETTINGS_VERSION1, DNS_SETTING_IPV6, DNS_SETTING_NAMESERVER,
+    NetworkManagement::{
+        IpHelper::{
+            ConvertInterfaceGuidToLuid, DNS_INTERFACE_SETTINGS, DNS_INTERFACE_SETTINGS_VERSION1, DNS_SETTING_IPV6,
+            DNS_SETTING_NAMESERVER,
+        },
+        Ndis::NET_LUID_LH,
     },
     Storage::FileSystem::SYNCHRONIZE,
     System::{
@@ -31,15 +35,18 @@ pub fn save(record: &Path, core: &Path) -> io::Result<()> {
     // A record that is still there belongs to a core whose end nobody saw.
     restore(record, None)?;
     // With any other core, a loopback server that turns up is the choice of the user.
-    if !core
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with("phoenix-meow"))
-    {
+    if !replaces_servers(core) {
         return Ok(());
     }
     let temporary = record.with_extension("tmp");
     std::fs::write(&temporary, serde_json::to_vec(&configured()?)?)?;
     std::fs::rename(temporary, record)
+}
+
+/// Whether `core` may leave the adapters on its own DNS server. It must not start without a record then.
+pub fn replaces_servers(core: &Path) -> bool {
+    core.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("phoenix-meow"))
 }
 
 /// Gives the adapters that a core left on the loopback address the servers in `record` back, and removes the record.
@@ -55,9 +62,12 @@ pub fn restore(record: &Path, core: Option<u32>) -> io::Result<()> {
     }
     // An unreadable record says nothing about the adapters, which then become automatic.
     let saved = serde_json::from_slice(&saved).unwrap_or_default();
+    let mut result = Ok(());
     for (family, interface, servers) in taken_over(&saved, &configured()?) {
-        set_servers(&family, &interface, &servers)?;
+        // One adapter that fails must not keep the others from getting theirs.
+        result = result.and(set_servers(&family, &interface, &servers));
     }
+    result?;
     std::fs::remove_file(record)
 }
 
@@ -119,24 +129,36 @@ fn end_shells_of(core: u32) -> io::Result<()> {
 }
 
 fn set_servers(family: &str, interface: &str, servers: &str) -> io::Result<()> {
-    if set_live_servers(family, interface, servers).is_ok() {
-        return Ok(());
+    let id = interface_id(interface)?;
+    let live = set_live_servers(family, id, servers);
+    if live.is_ok() {
+        return live;
     }
-    // An adapter that is not connected right now has only its configuration.
     LOCAL_MACHINE
         .options()
         .read()
         .write()
         .open(format!(r"{}\{interface}", interfaces(family)))?
         .set_string("NameServer", servers)?;
-    Ok(())
+    // An adapter that is not plugged in has only its configuration. Any other keeps using the old servers for now.
+    let mut luid = NET_LUID_LH::default();
+    // SAFETY: both pointers are valid for the call.
+    if unsafe { ConvertInterfaceGuidToLuid(&raw const id, &raw mut luid) } == 0 {
+        live
+    } else {
+        Ok(())
+    }
 }
 
-fn set_live_servers(family: &str, interface: &str, servers: &str) -> io::Result<()> {
+fn interface_id(interface: &str) -> io::Result<GUID> {
+    let digits: String = interface.chars().filter(char::is_ascii_hexdigit).collect();
+    let id = u128::from_str_radix(&digits, 16).map_err(io::Error::other)?;
+    Ok(GUID::from_u128(id))
+}
+
+fn set_live_servers(family: &str, interface: GUID, servers: &str) -> io::Result<()> {
     type SetInterfaceDnsSettings = unsafe extern "system" fn(GUID, *const DNS_INTERFACE_SETTINGS) -> u32;
 
-    let digits: String = interface.chars().filter(char::is_ascii_hexdigit).collect();
-    let interface = u128::from_str_radix(&digits, 16).map_err(io::Error::other)?;
     let mut servers: Vec<u16> = servers.encode_utf16().chain([0]).collect();
     let settings = DNS_INTERFACE_SETTINGS {
         Version: DNS_INTERFACE_SETTINGS_VERSION1,
@@ -151,7 +173,7 @@ fn set_live_servers(family: &str, interface: &str, servers: &str) -> io::Result<
         match GetProcAddress(library, s!("SetInterfaceDnsSettings")) {
             Some(function) => std::mem::transmute::<unsafe extern "system" fn() -> isize, SetInterfaceDnsSettings>(
                 function,
-            )(GUID::from_u128(interface), &raw const settings),
+            )(interface, &raw const settings),
             None => ERROR_PROC_NOT_FOUND,
         }
     };

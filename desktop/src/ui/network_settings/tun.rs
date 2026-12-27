@@ -1,5 +1,6 @@
 use gpui::{Context, Div, IntoElement as _, ParentElement as _, SharedString, Window};
 use gpui_component::{Disableable as _, switch::Switch};
+use serde_yaml_ng::Mapping;
 
 use super::form::{Control, Editable, Label, Row, SectionForm};
 use super::model::TunDraft;
@@ -106,7 +107,10 @@ pub(super) fn form(window: &mut Window, cx: &mut Context<NetworkSettings>) -> Se
 
 impl Editable for TunDraft {
     fn load(snap: &Snapshot) -> Self {
-        Self::from_running(snap.effective("tun"), &snap.clash.0)
+        match &snap.runtime.written_tun {
+            Some(tun) => Self::from_mapping(&Mapping::from_iter([("tun".into(), tun.clone())])),
+            None => Self::from_mapping(&snap.clash.0),
+        }
     }
 
     fn invalid(&self, _: &Self) -> Option<SharedString> {

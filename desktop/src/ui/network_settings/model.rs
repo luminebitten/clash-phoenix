@@ -158,20 +158,6 @@ impl TunDraft {
         draft
     }
 
-    /// The core may run on other values than the saved ones, where it does not support those.
-    pub(super) fn from_running(running: &Mapping, saved: &Mapping) -> Self {
-        let section = |config: &Mapping| {
-            config
-                .get("tun")
-                .and_then(Value::as_mapping)
-                .cloned()
-                .unwrap_or_default()
-        };
-        let mut tun = section(running);
-        tun.extend(section(saved).into_iter().filter(|(_, value)| !value.is_null()));
-        Self::from_mapping(&Mapping::from_iter([("tun".into(), tun.into())]))
-    }
-
     /// The config patch that stores the draft.
     pub(super) fn to_patch(&self) -> Mapping {
         let mut draft = self.clone();
@@ -982,8 +968,6 @@ mod tests {
         assert_eq!(at(&patch, "tun/mtu"), Some(&9000.into()));
         assert_eq!(at(&patch, "tun/auto-redirect").is_some(), cfg!(target_os = "linux"));
         let stored = TunDraft::from_mapping(&patch);
-        let running: Mapping = serde_yaml_ng::from_str("tun: {mtu: 1280, stack: gvisor}").unwrap_or_default();
-        assert_eq!(TunDraft::from_running(&running, &patch), stored);
         assert_eq!(
             (stored.device.as_str(), stored.mtu.as_str()),
             (default_tun_device(), "9000")
