@@ -159,7 +159,7 @@ verge_registry! {
     tray_inline_outbound_modes => [TrayMenu];
     enable_auto_light_weight_mode => [Lightweight];
     auto_light_weight_minutes => NoEffect;
-    enable_hover_jump_navigator => NoEffect;
+    jump_to_hovered_group => NoEffect;
     hover_jump_navigator_delay => NoEffect;
     enable_external_controller => [RestartCore];
 }

@@ -234,7 +234,8 @@ pub struct IVerge {
     /// 自动进入轻量模式的延迟（分钟）
     pub auto_light_weight_minutes: Option<u64>,
 
-    pub enable_hover_jump_navigator: Option<bool>,
+    /// Until 2.8 this was on by default and saved for everyone, under a name that is no longer read.
+    pub jump_to_hovered_group: Option<bool>,
 
     /// 代理页面自动滚动延迟（毫秒）
     pub hover_jump_navigator_delay: Option<u64>,
@@ -507,7 +508,7 @@ impl IVerge {
             tun_tray_icon: Some(false),
             enable_auto_launch: Some(false),
             enable_silent_start: Some(false),
-            enable_hover_jump_navigator: Some(true),
+            jump_to_hovered_group: Some(false),
             hover_jump_navigator_delay: Some(280),
             enable_system_proxy: Some(false),
             proxy_auto_config: Some(false),
@@ -616,7 +617,7 @@ impl IVerge {
         patch_opt_field!(self, patch, direct_apps);
         patch_opt_field!(self, patch, enable_auto_launch);
         patch_opt_field!(self, patch, enable_silent_start);
-        patch_opt_field!(self, patch, enable_hover_jump_navigator);
+        patch_opt_field!(self, patch, jump_to_hovered_group);
         patch_opt_field!(self, patch, hover_jump_navigator_delay);
         #[cfg(not(target_os = "windows"))]
         patch_opt_field!(self, patch, verge_redir_port);

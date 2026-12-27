@@ -609,7 +609,7 @@ pub(super) const HOTKEY_OPTIONS: &[Setting] = &[switch(
 
 // Layout
 
-const HOVER_JUMP: Toggle = toggle!(enable_hover_jump_navigator, true);
+const HOVER_JUMP: Toggle = toggle!(jump_to_hovered_group, false);
 
 pub(super) const DISPLAY: &[Setting] = &[
     switch(
