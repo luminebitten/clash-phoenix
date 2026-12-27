@@ -254,33 +254,6 @@ pub fn resolve_service_release(version: &str, target: &TargetSpec) -> Result<Ser
     })
 }
 
-/// Parses the pinned Mihomo core version from the top release section of `Changelog.md`.
-///
-/// Matches entries maintained by the changelog sync convention, e.g.:
-/// `- **Mihomo 内核升级至 v1.19.35**`
-pub fn parse_mihomo_version_from_changelog(changelog: &str) -> Option<String> {
-    let section = first_changelog_section(changelog)?;
-    for line in section.lines() {
-        let trimmed = line.trim();
-        if !trimmed.starts_with('-') || !trimmed.contains("Mihomo") {
-            continue;
-        }
-        let Some((_, after_marker)) = trimmed.split_once("内核升级至") else {
-            continue;
-        };
-        let token = after_marker.trim().trim_end_matches('*').split_whitespace().next()?;
-        let normalized = if token.starts_with('v') {
-            token.to_owned()
-        } else {
-            format!("v{token}")
-        };
-        if is_usable_version(&normalized) && normalized[1..].contains('.') {
-            return Some(normalized);
-        }
-    }
-    None
-}
-
 /// Validates that a version string is safe to interpolate into release URLs and filenames.
 pub(crate) fn is_usable_version(version: &str) -> bool {
     !version.is_empty()
@@ -289,22 +262,6 @@ pub(crate) fn is_usable_version(version: &str) -> bool {
         && version
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'))
-}
-
-fn first_changelog_section(changelog: &str) -> Option<&str> {
-    let mut offset = 0;
-    let mut section_start = None;
-    for line in changelog.split_inclusive('\n') {
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.starts_with("## ") {
-            if let Some(start) = section_start {
-                return Some(&changelog[start..offset]);
-            }
-            section_start = Some(offset + line.len());
-        }
-        offset += line.len();
-    }
-    section_start.map(|start| &changelog[start..])
 }
 
 #[derive(Debug, Deserialize)]
@@ -397,7 +354,7 @@ fn resolve_service_dep(
 
 #[cfg(test)]
 mod tests {
-    use super::{DesktopManifest, ServiceDependency, parse_mihomo_version_from_changelog, resolve_service_release};
+    use super::{DesktopManifest, ServiceDependency, resolve_service_release};
     use crate::target::TargetSpec;
     use std::path::Path;
 
@@ -455,37 +412,5 @@ clash_verge_service_ipc = { path = "../../clash-verge-service-ipc" }
             ServiceDependency::LocalPath(Path::new("desktop").join("../../clash-verge-service-ipc"))
         );
         Ok(())
-    }
-
-    #[test]
-    fn parses_pinned_mihomo_version_from_top_changelog_section() {
-        let changelog = "\
-<!-- comment -->
-## v2.6.1
-
-- **Mihomo 内核升级至 v1.19.35**
-
-## v2.6.0
-
-- **Mihomo 内核升级至 v1.19.20**
-";
-        assert_eq!(
-            parse_mihomo_version_from_changelog(changelog),
-            Some("v1.19.35".to_owned())
-        );
-    }
-
-    #[test]
-    fn ignores_older_changelog_sections_when_top_has_no_mihomo_pin() {
-        let changelog = "\
-## v2.6.2
-
-- 修复问题
-
-## v2.6.1
-
-- **Mihomo 内核升级至 v1.19.35**
-";
-        assert_eq!(parse_mihomo_version_from_changelog(changelog), None);
     }
 }

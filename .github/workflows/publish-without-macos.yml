@@ -98,6 +98,9 @@ jobs:
           subject-path: packages/*
       - name: Upload release assets
         run: gh release upload "$RELEASE_TAG" packages/* --clobber
+      # Packages bundle the latest stable core, whatever the changelog says.
+      - name: Record the bundled Mihomo version
+        run: node scripts/ci/sync-mihomo-version.mjs
       - name: Group changelog platforms
         run: bash scripts/release/group-platforms.sh
       - name: Fetch UPDATE logs
@@ -118,3 +121,17 @@ jobs:
     uses: ./.github/workflows/updater.yml
     with:
       tag: ${{ inputs.tag }}
+
+  publish-aur:
+    if: ${{ vars.AUR_PACKAGE != '' }}
+    name: Publish to the AUR
+    needs: publish
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/publish-aur.yml
+    with:
+      tag: ${{ inputs.tag }}
+    secrets:
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}

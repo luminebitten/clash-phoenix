@@ -51,8 +51,8 @@ cargo build --locked -p clash-phoenix
 cargo run --locked -p clash-phoenix
 ```
 
-`prepare` stages the compatible core, service helpers and resources in the target
-directory. Repeat with `--release` before a release build. Pass the same explicit
+`prepare` stages the latest stable Mihomo core, service helpers and resources in the
+target directory. Repeat with `--release` before a release build. Pass the same explicit
 `--target TRIPLE` to preparation, build and packaging when targeting another platform.
 Omit `--target` consistently for the host's normal output folder.
 
@@ -136,6 +136,12 @@ poll. This uses the `UPDATER_PRIVATE_KEY` secret and the `CVR_UPDATE_PUBKEY` and
 `CVR_UPDATE_ENDPOINT` variables. Keep a backup of the private key: installed apps
 only accept updates signed with it. They cannot reach the feed while the
 repository is private.
+
+Stable releases then publish the `clash-phoenix-bin` AUR package, built on Arch
+Linux for x86_64. This uses the `AUR_PACKAGE` variable and the `AUR_SSH_KEY`
+secret, a private key without a passphrase that is registered with the maintaining
+AUR account. The GitHub release is already public by then, so an Arch failure does
+not hold it back. Run **Publish to the AUR** from the Actions tab to try again.
 
 To build without publishing, run **Development Test** from the Actions tab and
 choose platforms. Its packages are workflow artifacts that expire after three

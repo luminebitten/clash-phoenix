@@ -169,6 +169,10 @@ jobs:
         with:
           node-version: '26.15.1'
 
+      # Packages bundle the latest stable core, whatever the changelog says.
+      - name: Record the bundled Mihomo version
+        run: node scripts/ci/sync-mihomo-version.mjs
+
       - name: Group changelog platforms
         run: bash ./scripts/release/group-platforms.sh
 
@@ -276,6 +280,21 @@ jobs:
           release-tag: ${{ needs.prepare_release.outputs.release_tag }}
           installers-regex: '_(arm64|x64|x86)-setup\.exe$'
           token: ${{ secrets.WINGET_TOKEN }}
+
+  publish-aur:
+    # Opt-in: set AUR_PACKAGE to the AUR package that AUR_SSH_KEY maintains.
+    if: ${{ needs.update_tag.outputs.channel == 'stable' && vars.AUR_PACKAGE != '' }}
+    name: Publish to the AUR
+    needs: [prepare_release, update_tag]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/publish-aur.yml
+    with:
+      tag: ${{ needs.prepare_release.outputs.release_tag }}
+    secrets:
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
 
   notify-telegram:
     # Opt-in: set TELEGRAM_CHAT_ID to this project's own channel.
