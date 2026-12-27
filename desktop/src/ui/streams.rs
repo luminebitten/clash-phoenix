@@ -423,7 +423,8 @@ impl Plot {
     /// The furthest any point moves between two frames, in pixels.
     fn travel(&self, from: &Frame, to: &Frame) -> f32 {
         let across = (from.age(to.edge).abs() / to.span).max((from.span / to.span - 1.).abs());
-        let highest = to.down.max(to.up);
+        // The larger peak clips at the top of both frames.
+        let highest = from.down.max(from.up).min(to.down.max(to.up));
         let scale = (from.height(highest) - to.height(highest)).abs();
         let size = self.bounds.size.map(f32::from);
         (size.width * across).max(size.height * scale)
@@ -886,6 +887,18 @@ mod tests {
         assert!(!plot.moving(), "motion ends without another sample");
         assert!(plot.shown == plot.target);
         assert_eq!(plot.target.map(|frame| frame.down), Some(1_000.));
+    }
+
+    #[test]
+    fn a_rising_scale_moves_the_plot_even_when_the_edge_advances_one_pixel() {
+        let origin = Instant::now();
+        let now = origin + Duration::from_secs(600);
+        let mut plot = plot();
+        let samples = [(0, 0), (600, 20 << 20), (601, 80 << 20)];
+        plot.update(&history(origin, &samples[..2]), style(600, None), true, now);
+        plot.update(&history(origin, &samples), style(600, None), true, now);
+        assert!(plot.moving());
+        assert!(plot.due(now + SLIDE / 4, 1.));
     }
 
     #[test]
