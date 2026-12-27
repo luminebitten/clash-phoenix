@@ -86,7 +86,7 @@ base64 = { workspace = true }
 getrandom = "0.4.4"
 futures = { workspace = true }
 tracing = { workspace = true }
-clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false, features = ["client"] }
+phoenix-service = { workspace = true, features = ["client"] }
 arc-swap = "1.9.5"
 tokio-rustls = "0.26.6"
 rustls = { version = "0.23.49", features = ["aws_lc_rs"] }

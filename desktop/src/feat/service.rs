@@ -33,7 +33,7 @@ async fn finish_service_installation(
     installation: Result<()>,
     fallback: impl AsyncFnOnce(&str) -> Result<()>,
 ) -> Result<ServiceInstallOutcome> {
-    use clash_verge_service_ipc::{CoreAvailability, management::InstallationVerificationError};
+    use phoenix_service::{CoreAvailability, management::InstallationVerificationError};
 
     let Err(error) = installation else {
         return Ok(ServiceInstallOutcome::Installed);
@@ -62,7 +62,7 @@ async fn finish_service_installation(
 #[allow(clippy::expect_used, reason = "tests assert by panicking")]
 mod tests {
     use super::{ServiceInstallOutcome, finish_service_installation};
-    use clash_verge_service_ipc::{
+    use phoenix_service::{
         CoreAvailability, CoreInspection, InstallationStatus, ProtocolInfo, management::InstallationVerificationError,
     };
     use std::cell::Cell;
@@ -85,7 +85,7 @@ mod tests {
                         service_sha256: String::new(),
                         protocol: ProtocolInfo::current(),
                         cores: vec![CoreInspection {
-                            name: "verge-mihomo.exe".into(),
+                            name: "phoenix-mihomo.exe".into(),
                             availability,
                         }],
                         core_busy: false,
@@ -106,7 +106,7 @@ mod tests {
                 assert_eq!(
                     result.expect("Sidecar took over"),
                     ServiceInstallOutcome::Sidecar {
-                        reason: format!("verge-mihomo.exe: {reason}")
+                        reason: format!("phoenix-mihomo.exe: {reason}")
                     }
                 );
             } else {

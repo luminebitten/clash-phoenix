@@ -13,6 +13,7 @@ depends=('fontconfig' 'freetype2' 'glibc' 'gtk3' 'libayatana-appindicator' 'libg
 provides=("clash-phoenix=$pkgver")
 conflicts=('clash-phoenix')
 options=('!strip' '!debug')
+install=pre-remove.sh
 source=("$url/releases/download/v$pkgver/Clash.Phoenix-$pkgver-archlinux-x86_64.tar.gz")
 sha256sums=('SKIP')
 
@@ -21,8 +22,8 @@ package() {
 
   # Same layout as the deb and rpm: the application finds its helpers beside itself.
   local lib="$pkgdir/usr/lib/clash-phoenix"
-  install -Dm755 -t "$lib" clash-phoenix verge-mihomo \
-    clash-verge-service clash-verge-service-install clash-verge-service-uninstall
+  install -Dm755 -t "$lib" clash-phoenix phoenix-mihomo \
+    clash-phoenix-service clash-phoenix-service-install clash-phoenix-service-uninstall
   cp -R resources "$lib/"
   install -d "$pkgdir/usr/bin"
   ln -s ../lib/clash-phoenix/clash-phoenix "$pkgdir/usr/bin/clash-phoenix"

@@ -313,7 +313,8 @@
         "saved": "포트 설정이 저장되었습니다",
         "saveFailed": "포트 설정 저장에 실패했습니다",
         "automaticFallback": "포트 {{oldPort}}이(가) 사용 중이어서 이번 실행은 {{newPort}}을(를) 사용합니다. 설정은 변경되지 않았으며 다음 시작 시 {{oldPort}}을(를) 다시 시도합니다.",
-        "automaticFallbackFailed": "혼합 프록시 포트 자동 전환에 실패했습니다: {{error}}"
+        "automaticFallbackFailed": "혼합 프록시 포트 자동 전환에 실패했습니다: {{error}}",
+        "sharedWithClashVerge": "Clash Verge가 실행 중이며 같은 프록시 포트({{port}})로 설정되어 있습니다. 함께 사용하려면 한쪽 앱에서 포트를 변경하세요."
       }
     },
     "clashCore": {

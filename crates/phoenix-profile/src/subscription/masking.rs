@@ -47,6 +47,26 @@ fn push_masked_url(result: &mut String, url: &str) {
 
 /// Masks every HTTP(S) URL embedded in a log string while preserving surrounding text.
 pub fn mask_err(err: &str) -> String {
+    replace_urls(err, push_masked_url)
+}
+
+/// Reduces every HTTP(S) URL embedded in a log string to its scheme and host.
+pub fn keep_url_origins(text: &str) -> String {
+    replace_urls(text, |result, url| {
+        let host_start = url.find("://").map_or(0, |scheme| scheme + 3);
+        let authority_end = url[host_start..]
+            .find(['/', '?', '#'])
+            .map_or(url.len(), |end| host_start + end);
+        let authority = &url[host_start..authority_end];
+        result.push_str(&url[..host_start]);
+        result.push_str(authority.rsplit_once('@').map_or(authority, |(_, host)| host));
+        if authority_end < url.len() {
+            result.push_str("/***");
+        }
+    })
+}
+
+fn replace_urls(err: &str, push: impl Fn(&mut String, &str)) -> String {
     let mut result = String::with_capacity(err.len());
     let mut remaining = err;
     loop {
@@ -65,7 +85,7 @@ pub fn mask_err(err: &str) -> String {
         let url_end = remaining
             .find(|c: char| c.is_whitespace() || matches!(c, ')' | ']' | '"' | '\''))
             .unwrap_or(remaining.len());
-        push_masked_url(&mut result, &remaining[..url_end]);
+        push(&mut result, &remaining[..url_end]);
         remaining = &remaining[url_end..];
     }
     result

@@ -313,7 +313,8 @@
         "saved": "Đã lưu cấu hình cổng",
         "saveFailed": "Không lưu được cấu hình cổng",
         "automaticFallback": "Cổng {{oldPort}} đang bị chiếm nên phiên này chạy trên cổng {{newPort}}. Cài đặt của bạn không thay đổi và {{oldPort}} sẽ được thử lại ở lần khởi động sau.",
-        "automaticFallbackFailed": "Tự động chuyển cổng proxy hỗn hợp thất bại: {{error}}"
+        "automaticFallbackFailed": "Tự động chuyển cổng proxy hỗn hợp thất bại: {{error}}",
+        "sharedWithClashVerge": "Clash Verge đang mở và dùng cùng cổng proxy ({{port}}). Hãy đổi cổng ở một trong hai ứng dụng để cả hai cùng chạy."
       }
     },
     "clashCore": {

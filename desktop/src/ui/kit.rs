@@ -8,6 +8,7 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, FocusTrapElement as _, IconName, IconNamed as _, Sizable as _,
     button::{Button, ButtonVariants as _},
 };
+use phoenix_logging::{Type, logging};
 use std::{cell::Cell, rc::Rc};
 
 pub(crate) fn card(cx: &App) -> Div {
@@ -174,11 +175,25 @@ pub(super) fn loading_icon_button(id: impl Into<ElementId>, label: impl Into<Sha
 }
 
 pub(crate) fn notice(text: impl Into<String>) {
-    crate::desktop::notice(text.into(), false);
+    crate::desktop::notice(text.into(), Tone::Success);
 }
 
+thread_local! {
+    /// Failures shown so far, so that [`run`] can tell whether a view reported its result.
+    static SHOWN_FAILURES: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Shows a failure and keeps it in the log, where it can still be read once the notice is gone.
 pub(crate) fn error(text: impl std::fmt::Display) {
-    crate::desktop::notice(text.to_string(), true);
+    let text = text.to_string();
+    SHOWN_FAILURES.set(SHOWN_FAILURES.get().wrapping_add(1));
+    log_failure(&text);
+    crate::desktop::notice(text, Tone::Error);
+}
+
+/// Messages of failed requests can contain subscription URLs, which must stay out of the log.
+fn log_failure(text: &str) {
+    logging!(error, Type::Frontend, "{}", crate::utils::help::keep_url_origins(text));
 }
 
 /// Run blocking or network work on Tokio and deliver the result only to the original entity.
@@ -190,10 +205,18 @@ pub(crate) fn run<V: 'static, T: Send + 'static>(
     let task = tokio::spawn(work);
     cx.spawn(async move |this, cx| {
         let result = task.await.unwrap_or_else(|e| Err(e.into()));
+        let failure = result.as_ref().err().map(|error| format!("{error:#}"));
+        let shown = SHOWN_FAILURES.get();
         let _ = this.update(cx, |view, cx| {
             done(view, result, cx);
             cx.notify();
         });
+        // The view may show a failure only inline, or may be gone by now.
+        if let Some(failure) = failure
+            && SHOWN_FAILURES.get() == shown
+        {
+            log_failure(&failure);
+        }
     })
     .detach();
 }
@@ -405,13 +428,26 @@ pub(super) fn setting_row<E: IntoElement>(
     super::preferences::interaction::mark(line, &title, cx)
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Tone {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tone {
     Neutral,
     Primary,
     Warning,
     Error,
     Success,
+}
+
+impl Tone {
+    pub(super) fn color(self, cx: &App) -> Hsla {
+        let theme = cx.theme();
+        match self {
+            Self::Neutral => theme.muted_foreground,
+            Self::Primary => theme.primary,
+            Self::Warning => theme.warning,
+            Self::Error => theme.danger,
+            Self::Success => theme.success,
+        }
+    }
 }
 
 pub(super) fn banner(
@@ -422,13 +458,7 @@ pub(super) fn banner(
     cx: &App,
 ) -> Div {
     let theme = cx.theme();
-    let color = match tone {
-        Tone::Neutral => theme.muted_foreground,
-        Tone::Primary => theme.primary,
-        Tone::Warning => theme.warning,
-        Tone::Error => theme.danger,
-        Tone::Success => theme.success,
-    };
+    let color = tone.color(cx);
     column()
         .gap_2()
         .px_3()

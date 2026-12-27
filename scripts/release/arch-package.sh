@@ -21,10 +21,12 @@ read -r checksum _ < <(sha256sum "$output/$archive")
 sed -e "s/^pkgver=.*/pkgver=$version/" -e "s/^sha256sums=.*/sha256sums=('$checksum')/" \
   "$root/desktop/packages/linux/PKGBUILD" > "$output/PKGBUILD"
 
+cp "$root/desktop/packages/linux/pre-remove.sh" "$output/"
+
 # makepkg refuses to run as root. It uses the archive beside the PKGBUILD
 # instead of downloading it, so this works before the release is published.
 work="$(mktemp -d)"
-cp "$output/$archive" "$output/PKGBUILD" "$work/"
+cp "$output/$archive" "$output/PKGBUILD" "$output/pre-remove.sh" "$work/"
 useradd --system builder
 chown -R builder "$work"
 cd "$work"
