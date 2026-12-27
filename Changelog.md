@@ -66,6 +66,7 @@
 <summary><strong> 🚀 优化改进 </strong></summary>
 
 - 优化日志：操作失败的原因都会写入日志，其中的网址只保留域名
+- 优化「代理」页：默认只在点击时切换代理组，悬停切换可在「界面设置」中重新开启
 
 </details>
 
@@ -114,5 +115,6 @@
 <summary><strong> 🚀 Improvements </strong></summary>
 
 - Improved the logs: the reason for every failed action is recorded, with web addresses reduced to their host
+- Improved the Proxies page: only a click switches to another group by default; turn switching on hover back on under Layout Setting
 
 </details>

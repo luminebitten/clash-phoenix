@@ -464,7 +464,7 @@ impl ProxiesPage {
                     let Some(verge) = this.verge.as_ref() else {
                         return;
                     };
-                    if *entering && !selected && verge.enable_hover_jump_navigator.unwrap_or(true) {
+                    if *entering && !selected && verge.jump_to_hovered_group.unwrap_or(false) {
                         let delay = verge.hover_jump_navigator_delay.unwrap_or(280);
                         let name = hover_name.clone();
                         let jump = cx.spawn_in(window, async move |this, cx| {
