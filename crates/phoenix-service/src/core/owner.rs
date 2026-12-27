@@ -9,9 +9,10 @@ use std::io::Read;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::Duration;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
-const OWNER_HEALTH_ATTEMPTS: usize = 20;
+// Before serving IPC the owner can spend 3s stopping a previous core and 15s restoring it.
+const OWNER_HEALTH_TIMEOUT: Duration = Duration::from_secs(25);
 const OWNER_HEALTH_RETRY_DELAY: Duration = Duration::from_millis(100);
 const OWNER_REACQUIRE_ATTEMPTS: usize = 10;
 const OWNER_REACQUIRE_DELAY: Duration = Duration::from_millis(100);
@@ -45,12 +46,19 @@ pub async fn acquire_service_owner() -> Result<Option<ServiceOwnerGuard>> {
         .as_ref()
         .and_then(|owner| process_identity(owner.pid).ok().flatten());
     warn!("Service owner lock is already held; checking its health");
-    if wait_for_owner_health(&paths).await {
-        info!("Existing service owner is reachable; current process will exit");
-        return Ok(None);
-    }
-    if let Some(guard) = try_acquire_owner_once(&paths)? {
-        return Ok(Some(guard));
+    let deadline = tokio::time::Instant::now() + OWNER_HEALTH_TIMEOUT;
+    loop {
+        if is_ipc_healthy(&paths).await {
+            info!("Existing service owner is reachable; current process will exit");
+            return Ok(None);
+        }
+        if let Some(guard) = try_acquire_owner_once(&paths)? {
+            return Ok(Some(guard));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(OWNER_HEALTH_RETRY_DELAY).await;
     }
     let old_owner =
         old_owner.context("service owner lock is held but its PID is unavailable; refusing unsafe lock takeover")?;
@@ -228,20 +236,6 @@ fn verify_owner_identity(owner: &OwnerMetadata, captured: &ProcessIdentity) -> R
     Ok(())
 }
 
-async fn wait_for_owner_health(paths: &ServicePaths) -> bool {
-    for attempt in 1..=OWNER_HEALTH_ATTEMPTS {
-        if is_ipc_healthy(paths).await {
-            return true;
-        }
-
-        if attempt < OWNER_HEALTH_ATTEMPTS {
-            tokio::time::sleep(OWNER_HEALTH_RETRY_DELAY).await;
-        }
-    }
-
-    false
-}
-
 async fn is_ipc_healthy(paths: &ServicePaths) -> bool {
     let client = match IpcHttpClient::with_config(
         paths.ipc_path(),
@@ -269,7 +263,7 @@ async fn is_ipc_healthy(paths: &ServicePaths) -> bool {
     {
         Ok(response) => response.is_success(),
         Err(error) => {
-            warn!("IPC owner health probe failed: {}", error);
+            debug!("IPC owner health probe failed: {}", error);
             false
         }
     }

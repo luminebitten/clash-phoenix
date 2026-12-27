@@ -608,11 +608,10 @@ impl CoreManager {
                         delay.as_millis()
                     );
 
-                    if !delay.is_zero() {
-                        tokio::select! {
-                            _ = &mut shutdown_rx => break 'watchdog,
-                            _ = tokio::time::sleep(delay) => {}
-                        }
+                    tokio::select! {
+                        biased;
+                        _ = &mut shutdown_rx => break 'watchdog,
+                        _ = tokio::time::sleep(delay) => {}
                     }
 
                     if let Err(error) = prepare_core_ipc_socket(&config.core_config.core_ipc_path, &owner) {
@@ -628,13 +627,18 @@ impl CoreManager {
                     match run_with_logging(&config.core_config.core_path, &args, &owner).await {
                         Ok(mut new_guard) => {
                             let new_pid = new_guard.id();
-                            if let Err(error) = new_guard
-                                .await_ipc(config.core_config.core_ipc_path.clone(), owner.clone())
-                                .await
-                            {
-                                error!("Failed to secure restarted core IPC: {error:#}");
-                                if let Err(kill_error) = new_guard.terminate(Duration::ZERO).await {
-                                    error!("Failed to terminate core after IPC hardening failure: {kill_error:#}");
+                            let stop = tokio::select! {
+                                biased;
+                                kill_by = &mut shutdown_rx => Some((term_grace(kill_by.unwrap_or(None)), false)),
+                                result = new_guard.await_ipc(config.core_config.core_ipc_path.clone(), owner.clone()) => {
+                                    result.err().map(|error| {
+                                        error!("Failed to secure restarted core IPC: {error:#}");
+                                        (Duration::ZERO, true)
+                                    })
+                                }
+                            };
+                            if let Some((grace, retry)) = stop {
+                                if let Err(kill_error) = new_guard.terminate(grace).await {
                                     shared_status.write().started(new_pid);
                                     if let Err(record_error) = write_runtime_record_for_config(
                                         new_pid,
@@ -647,8 +651,10 @@ impl CoreManager {
                                     }
                                     *failed_child_arc.lock().await = Some(new_guard);
                                     set_core_lifecycle_state(ServiceLifecycleState::Fatal);
-                                    return Err(kill_error
-                                        .context("failed to terminate restarted core after IPC hardening failure"));
+                                    return Err(kill_error.context("failed to terminate restarting core"));
+                                }
+                                if !retry {
+                                    break 'watchdog;
                                 }
                                 consecutive_attempt += 1;
                                 let now = Instant::now();
@@ -1007,19 +1013,26 @@ async fn secure_core_ipc_socket(core_ipc_path: String, owner: OwnerIdentity, exp
         }
         let path = std::ffi::CString::new(target.as_os_str().as_bytes())
             .map_err(|_| anyhow::anyhow!("core IPC socket path contains NUL"))?;
-        let chown_ok =
-            unsafe { platform_lib::geteuid() } != 0 || unsafe { platform_lib::lchown(path.as_ptr(), uid, gid) } == 0;
-        let chmod_ok = unsafe {
+        if unsafe { platform_lib::geteuid() } == 0 && unsafe { platform_lib::lchown(path.as_ptr(), uid, gid) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        // Older Linux versions reject AT_SYMLINK_NOFOLLOW. The verified socket stays in
+        // the service's private directory until grant_core_ipc_directory_to_owner below.
+        let flags = if cfg!(target_os = "linux") {
+            0
+        } else {
+            platform_lib::AT_SYMLINK_NOFOLLOW
+        };
+        if unsafe {
             platform_lib::fchmodat(
                 platform_lib::AT_FDCWD,
                 path.as_ptr(),
                 0o600 as platform_lib::mode_t,
-                platform_lib::AT_SYMLINK_NOFOLLOW,
+                flags,
             )
-        } == 0;
-        let os_error = (!chown_ok || !chmod_ok).then(std::io::Error::last_os_error);
-        if !chown_ok || !chmod_ok {
-            return Err(os_error.unwrap_or_else(std::io::Error::last_os_error).into());
+        } != 0
+        {
+            return Err(std::io::Error::last_os_error().into());
         }
         grant_core_ipc_directory_to_owner(&target, uid, gid)?;
         info!("Secured core IPC socket {:?} for uid {}", target, uid);

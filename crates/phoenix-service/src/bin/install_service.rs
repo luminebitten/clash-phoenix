@@ -655,7 +655,7 @@ fn probe_launchd_service(target: &str, debug: bool) -> Result<LaunchdInstallPlan
         println!("Executing: launchctl print {target}");
     }
 
-    let output = std::process::Command::new("launchctl")
+    let output = shared::system_command("launchctl")?
         .args(["print", target])
         .output()
         .map_err(|e| anyhow::anyhow!("Failed to probe launchd service: {}", e))?;
@@ -1050,9 +1050,20 @@ fn main() -> anyhow::Result<()> {
         started?;
         wait_for_service_ready()?;
     }
-    migration::part_with_shared_service();
+    if options.upgrade_service {
+        if let Err(error) = migration::finish_upgrade() {
+            eprintln!("{error:#}");
+            // installer.nsi tells this apart, because only another run of it can finish the migration.
+            std::process::exit(MIGRATION_UNFINISHED_EXIT_CODE);
+        }
+    } else {
+        migration::part_with_shared_service();
+    }
     Ok(())
 }
+
+#[cfg(windows)]
+const MIGRATION_UNFINISHED_EXIT_CODE: i32 = 3;
 
 #[cfg(windows)]
 fn stop_windows_service(service: &platform_lib::service::Service) -> anyhow::Result<()> {

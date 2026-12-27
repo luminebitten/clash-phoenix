@@ -1,3 +1,60 @@
+## v2.8.0
+
+- **Mihomo 内核升级至 v1.19.35**
+
+<details>
+<summary><strong> 🐞 修复问题 </strong></summary>
+
+- 修复「日志」页中换行的错误信息与下一行重叠
+- 修复深色主题下菜单和首页节点选择框的悬停项没有高亮
+- 修复「设置」页搜索框的边框穿过标签文字
+
+</details>
+
+<details>
+<summary><strong> ✨ 新增功能 </strong></summary>
+
+- 新增「广告拦截」：在订阅菜单中为每个订阅选择 EasyList、OISD 等拦截列表，或粘贴其他列表的网址，每天自动更新
+- 新增「允许的网站」，不受拦截列表影响，并可随时暂停广告拦截
+
+</details>
+
+<details>
+<summary><strong> 🚀 优化改进 </strong></summary>
+
+- 优化新安装的默认设置：使用 Dracula 主题，切换到其他窗口时流量统计继续刷新
+
+</details>
+
+### English
+
+- **Mihomo core v1.19.35**
+
+<details>
+<summary><strong> 🐞 Bug Fixes </strong></summary>
+
+- Fixed error messages with a line break overlapping the next row on the Logs page
+- Fixed hovered items not being highlighted in menus and the Home node picker in dark themes
+- Fixed the border of the search field on the Settings page crossing its label
+
+</details>
+
+<details>
+<summary><strong> ✨ New Features </strong></summary>
+
+- Added Ad Blocking: choose blocklists such as EasyList and OISD for each subscription from its menu, or paste the URL of another list; lists renew daily
+- Added Allowed Sites, which blocklists never block, and a switch that pauses ad blocking
+
+</details>
+
+<details>
+<summary><strong> 🚀 Improvements </strong></summary>
+
+- Improved the defaults of new installs: the Dracula theme, and traffic statistics that keep updating while another window is in use
+
+</details>
+
+
 ## v2.7.0
 
 - **Mihomo 内核升级至 v1.19.35**

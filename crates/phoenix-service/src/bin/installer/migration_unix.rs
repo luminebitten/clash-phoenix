@@ -118,7 +118,11 @@ pub(super) fn part() -> Result<()> {
     } else {
         ("systemctl", ["stop", &unit], ["start", &unit], ["is-active", &unit])
     };
-    let running = Command::new(manager).args(query).output()?.status.success();
+    let running = crate::shared::system_command(manager)?
+        .args(query)
+        .output()?
+        .status
+        .success();
     if running {
         run_command(manager, &stop, false)?;
     }

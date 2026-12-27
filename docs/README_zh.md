@@ -34,7 +34,23 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo、Clash Rust 和 Meow 原生桌
 
 应用自带 Mihomo。在「设置」>「Clash 内核」中还可以下载 [Clash Rust](https://github.com/oxi-proxy/clash-rs) 或 [Meow](https://github.com/meow-rs/meow-rs)，以及这三种内核各自的 Alpha 版本，并随时切换。Phoenix 会先用新内核检查当前配置；如果新内核不接受该配置或无法启动，原来的内核会继续运行。
 
-各内核支持的功能并不相同。Mihomo 能接受的配置，可能包含 Clash Rust 或 Meow 会拒绝或忽略的节点类型或选项。
+拿不准就用 Mihomo：配置本来就按它的格式编写，它支持的节点类型也最多。Clash Rust 多了 Tor 和 Smart 代理组，后者会学习每个网站用哪个节点效果最好。Phoenix 的代理组编辑器没有 Smart 类型，需要在配置的 YAML 里手动添加。Meow 在规则和 DNS 设置上比 Clash Rust 更接近 Mihomo。在 Windows 上，Meow 开启 TUN 时启动约需六秒，并且每次开关 TUN 都会重启。
+
+| | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
+| --- | --- | --- | --- |
+| `ss`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria2`、`wireguard`、`socks5` | ✓ | ✓ | ✓ |
+| `http` | ✓ | – | ✓ |
+| `tuic` | ✓ | ✓（版本 5） | – |
+| `ssh` | ✓ | ✓ | – |
+| `snell` | ✓ | – | ✓（版本 3 及以上） |
+| `ssr`、`hysteria`、`mieru` | ✓ | – | – |
+| `tor` | – | ✓（Windows ARM64 除外） | – |
+| `smux`、ECH、VLESS `encryption` | ✓ | – | ✓ |
+| DNS over QUIC、域名嗅探 | ✓ | – | ✓ |
+| Mihomo 的规则类型 | ✓ | 大部分 | ✓ |
+| Smart 代理组 | – | ✓ | – |
+
+配置中只要有内核不认识的节点类型，三种内核都不会接受。如果内核只是不支持某个节点的传输方式，Meow 同样会拒绝整个配置，Clash Rust 则会加载配置，但该节点无法连接。对于使用 `network: http` 和 TLS 的 VLESS 节点，Phoenix 会以 HTTP/2 的形式交给这两种内核，sing-box 服务器支持这种方式。
 
 ## 广告拦截
 
@@ -54,7 +70,7 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo、Clash Rust 和 Meow 原生桌
 
 应用每天检查一次更新，后台下好之后，有新版本可装时会在侧边栏显示一个按钮，不想自动检查可以在「设置」里关掉。Linux 只在虚拟机里的原生 Wayland + Sway 下测过；Hyprland 和 macOS 还没手动测过。
 
-Phoenix 有独立的系统服务和内核。与 Clash Verge 同时运行时，请使用不同的端口，并且只让一个应用管理系统代理、DNS 和 TUN。Phoenix 用自己的配置目录（`io.github.georg1ewifey.clash-phoenix`），不会动你原来的 Verge 配置。首次启动时会提示你把 Clash Verge 的订阅和设置复制过来。之后也可以在「设置」>「Phoenix 高级设置」里操作。
+Phoenix 有独立的系统服务和内核。在 Linux 和 macOS 上从 v2.8.0 或更早版本更新后，需要在「设置」>「Clash 内核」>「安装服务」中安装一次服务。与 Clash Verge 同时运行时，请使用不同的端口，并且只让一个应用管理系统代理、DNS 和 TUN。Phoenix 用自己的配置目录（`io.github.georg1ewifey.clash-phoenix`），不会动你原来的 Verge 配置。首次启动时会提示你把 Clash Verge 的订阅和设置复制过来。之后也可以在「设置」>「Phoenix 高级设置」里操作。
 
 ## 快捷键
 

@@ -11,7 +11,7 @@ mod platform;
 mod platform;
 
 #[cfg(windows)]
-pub(super) use platform::upgrade_settings;
+pub(super) use platform::{finish_upgrade, upgrade_settings};
 
 const VERGE_ID: &str = "io.github.clash-verge-rev.clash-verge-rev";
 const OLD_SLUG: &str = "clash-verge-service";

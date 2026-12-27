@@ -15,6 +15,8 @@ use std::{
 };
 
 const MIHOMO_VERSION_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt";
+/// Builds a certain version instead of the latest one. The packaging workflow sets it to give all packages one core.
+const MIHOMO_VERSION_ENV: &str = "CVR_MIHOMO_VERSION";
 const MIHOMO_RELEASE_URL_PREFIX: &str = "https://github.com/MetaCubeX/mihomo/releases/download";
 
 const GEO_RESOURCES: &[RemoteResource] = &[
@@ -156,6 +158,15 @@ pub async fn prepare(layout: &WorkspaceLayout, args: &PrepareArgs) -> Result<Pre
 }
 
 async fn resolve_mihomo_version(layout: &WorkspaceLayout, force: bool, client: &DownloadClient) -> Result<String> {
+    if let Ok(pinned) = std::env::var(MIHOMO_VERSION_ENV)
+        && !pinned.is_empty()
+    {
+        if !is_usable_version(&pinned) {
+            bail!("{MIHOMO_VERSION_ENV} holds the invalid version `{pinned}`");
+        }
+        return Ok(pinned);
+    }
+
     let version_cache_path = layout.cache_dir.join("version_cache.json");
     let mut version_cache = VersionCache::load(&version_cache_path);
     if !force

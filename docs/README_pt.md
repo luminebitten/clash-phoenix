@@ -34,7 +34,23 @@ Você pode colar links de compartilhamento (`ss`, `ssr`, `vmess`, `vless`, `troj
 
 O Mihomo vem com o aplicativo. Em Ajustes > Núcleo do Clash você também pode baixar o [Clash Rust](https://github.com/oxi-proxy/clash-rs) ou o [Meow](https://github.com/meow-rs/meow-rs), ou a versão alfa de qualquer um dos três, e alternar entre eles. O Phoenix primeiro verifica seu perfil com o novo núcleo. Se esse núcleo o rejeitar ou não iniciar, o anterior continua em execução.
 
-Os núcleos não oferecem os mesmos recursos. Um perfil que o Mihomo aceita pode conter um tipo de nó ou uma opção que o Clash Rust ou o Meow recuse ou ignore.
+Na dúvida, fique com o Mihomo. Os perfis são escritos no formato dele, e é ele que aceita mais tipos de nó. O Clash Rust acrescenta o Tor e os grupos Smart, que aprendem qual nó funciona melhor em cada site. O editor de grupos do Phoenix não oferece o tipo Smart, então escreva esse grupo no YAML do perfil. O Meow segue as regras e as configurações de DNS do Mihomo mais de perto que o Clash Rust. No Windows, o Meow leva cerca de seis segundos para iniciar com o TUN e reinicia sempre que você liga ou desliga o TUN.
+
+| | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
+| --- | --- | --- | --- |
+| `ss`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria2`, `wireguard`, `socks5` | ✓ | ✓ | ✓ |
+| `http` | ✓ | – | ✓ |
+| `tuic` | ✓ | ✓ (versão 5) | – |
+| `ssh` | ✓ | ✓ | – |
+| `snell` | ✓ | – | ✓ (versão 3 ou posterior) |
+| `ssr`, `hysteria`, `mieru` | ✓ | – | – |
+| `tor` | – | ✓ (exceto Windows ARM64) | – |
+| `smux`, ECH, `encryption` do VLESS | ✓ | – | ✓ |
+| DNS sobre QUIC, detecção de domínios (sniffer) | ✓ | – | ✓ |
+| Tipos de regra do Mihomo | ✓ | a maioria | ✓ |
+| Grupos Smart | – | ✓ | – |
+
+Nenhum deles aceita um perfil com um tipo de nó que não conhece. Se faltar ao núcleo apenas o transporte de um nó, o Meow também recusa o perfil, enquanto o Clash Rust o carrega e esse nó não conecta. O Phoenix entrega a esses dois os nós VLESS com `network: http` e TLS como HTTP/2, que os servidores sing-box aceitam.
 
 ## Bloqueio de anúncios
 
@@ -54,7 +70,7 @@ Baixe um build em [Releases](https://github.com/luminebitten/clash-phoenix/relea
 
 O app verifica atualizações uma vez por dia, baixa em segundo plano e mostra um botão na barra lateral quando tiver uma pronta para instalar. Dá para desligar isso em Ajustes. O Linux foi testado em uma VM com Sway em Wayland nativo. O Hyprland e o macOS não foram testados na mão.
 
-O Phoenix tem serviço e núcleo próprios. Se usar o Clash Verge ao mesmo tempo, escolha portas diferentes e deixe só um dos aplicativos controlar o proxy do sistema, o DNS e o TUN. O Phoenix usa o próprio diretório de configuração (`io.github.georg1ewifey.clash-phoenix`) e não mexe na sua config do Verge. Na primeira execução ele oferece copiar suas assinaturas e configurações do Clash Verge. Também dá para fazer isso depois em Configurações > Configurações Avançadas do Phoenix.
+O Phoenix tem serviço e núcleo próprios. No Linux e no macOS, instale o serviço uma vez depois de atualizar da v2.8.0 ou anterior, em Ajustes > Núcleo do Clash > Instalar Serviço. Se usar o Clash Verge ao mesmo tempo, escolha portas diferentes e deixe só um dos aplicativos controlar o proxy do sistema, o DNS e o TUN. O Phoenix usa o próprio diretório de configuração (`io.github.georg1ewifey.clash-phoenix`) e não mexe na sua config do Verge. Na primeira execução ele oferece copiar suas assinaturas e configurações do Clash Verge. Também dá para fazer isso depois em Configurações > Configurações Avançadas do Phoenix.
 
 ## Atalhos
 

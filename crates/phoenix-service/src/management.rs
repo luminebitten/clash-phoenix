@@ -4,7 +4,6 @@ use anyhow::bail;
 use anyhow::{Context as _, Result};
 use sha2::{Digest as _, Sha256};
 use std::{
-    io::Read as _,
     path::{Path, PathBuf},
     process::{Command, Output},
 };
@@ -19,6 +18,9 @@ pub struct CoreSource {
 }
 
 const INSTALLATION_FAILURE_PREFIX: &str = "CLASH_PHOENIX_INSTALLATION_FAILURE_V1=";
+
+#[cfg(all(unix, feature = "client"))]
+const ELEVATE_SCRIPT: &str = include_str!("bin/installer/elevate.sh");
 
 /// The installer's final inspection, preserved across the preparation subprocess.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -59,7 +61,10 @@ impl InstallationVerificationError {
 }
 
 pub fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = std::fs::File::open(path)?;
+    sha256(std::fs::File::open(path)?)
+}
+
+fn sha256(mut file: impl std::io::Read) -> Result<String> {
     let mut hash = Sha256::new();
     let mut buffer = [0; 65536];
     loop {
@@ -178,13 +183,13 @@ impl PreparedCores {
             );
             let target = staging.0.join(&core.name);
             anyhow::ensure!(!target.exists(), "duplicate core name {}", core.name);
+            let digest = sha256_file(&core.path)?;
             std::fs::copy(&core.path, &target)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt as _;
                 std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))?;
             }
-            let digest = sha256_file(&target)?;
             elevated.extend([
                 "--install-core".into(),
                 target.into_os_string(),
@@ -258,6 +263,9 @@ pub fn prepare_install_if_requested() -> Result<bool> {
         }
     }
     let installer = std::env::current_exe()?;
+    let installer_digest = sha256_file(&installer)?;
+    #[cfg(windows)]
+    let installer = resolved_installer_path(&installer)?;
     let service = installer.with_file_name(format!("clash-phoenix-service{}", std::env::consts::EXE_SUFFIX));
     let PreparedCores {
         staging,
@@ -282,27 +290,38 @@ pub fn prepare_install_if_requested() -> Result<bool> {
     {
         return Ok(true);
     }
+    #[cfg(unix)]
+    {
+        // Both executables must be beside each other. Copy out of macOS TCC paths before elevation.
+        std::fs::copy(&installer, staging.0.join("clash-phoenix-service-install"))?;
+        if !core_only {
+            std::fs::copy(&service, staging.0.join("clash-phoenix-service"))?;
+        }
+        let mut arguments = vec![
+            OsString::from("-c"),
+            ELEVATE_SCRIPT.into(),
+            "clash-phoenix-service-install".into(),
+            staging.0.as_os_str().to_owned(),
+            installer_digest.into(),
+            service_digest.as_deref().unwrap_or_default().into(),
+        ];
+        arguments.extend(elevated);
+        elevate(&arguments, gid, &prompt)?;
+    }
     #[cfg(windows)]
-    let elevated = {
+    {
         let mut arguments = elevated;
         if ensure && !core_only {
             arguments.push("--ensure-service".into());
         }
-        arguments
-    };
-    // Both executables must be beside each other; a temporary copy also avoids macOS TCC paths.
-    let staged_installer = staging.0.join(installer.file_name().context("installer has no name")?);
-    std::fs::copy(&installer, &staged_installer)?;
-    if !core_only {
-        std::fs::copy(
-            &service,
-            staging.0.join(service.file_name().context("service has no name")?),
-        )?;
+        let _installer = pin_executable(&installer, &installer_digest)?;
+        let _service = service_digest
+            .as_ref()
+            .map(|digest| pin_executable(&service, digest))
+            .transpose()?;
+        elevate(&installer, &arguments, &prompt)?;
     }
-    #[cfg(unix)]
-    elevate(&staged_installer, &elevated, gid, &prompt)?;
-    #[cfg(windows)]
-    elevate(&staged_installer, &elevated, &prompt)?;
+    drop(staging);
     // Core-only publication is verified by the privileged installer and must also work offline.
     if core_only {
         return Ok(true);
@@ -324,44 +343,86 @@ fn shell_quote(value: &std::ffi::OsStr) -> String {
 }
 
 #[cfg(all(unix, feature = "client"))]
-fn elevate(installer: &Path, arguments: &[OsString], gid: u32, prompt: &str) -> Result<()> {
+fn elevate(arguments: &[OsString], gid: u32, prompt: &str) -> Result<()> {
+    const SHELL: &str = "/bin/sh";
     let status = if unsafe { platform_lib::geteuid() } == 0 {
-        Command::new(installer)
+        Command::new(SHELL)
             .args(arguments)
             .env("CLASH_PHOENIX_SERVICE_GID", gid.to_string())
             .status()?
     } else {
         #[cfg(target_os = "macos")]
         {
-            let mut shell = format!(
-                "cd /; CLASH_PHOENIX_SERVICE_GID={gid} {}",
-                shell_quote(installer.as_os_str())
-            );
+            let mut shell = format!("cd /; CLASH_PHOENIX_SERVICE_GID={gid} {SHELL}");
             for argument in arguments {
                 shell.push(' ');
                 shell.push_str(&shell_quote(argument));
             }
             let script = "on run argv\ndo shell script (item 1 of argv) with administrator privileges with prompt (item 2 of argv)\nend run";
-            Command::new("osascript")
+            Command::new("/usr/bin/osascript")
                 .args(["-e", script, &shell, prompt])
                 .status()?
         }
         #[cfg(not(target_os = "macos"))]
         {
             let _ = prompt;
-            match Command::new("pkexec").arg(installer).args(arguments).status() {
-                Ok(status) if status.code() == Some(127) => {
-                    Command::new("sudo").arg(installer).args(arguments).status()?
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    Command::new("sudo").arg(installer).args(arguments).status()?
-                }
+            let sudo = || Command::new("/usr/bin/sudo").arg(SHELL).args(arguments).status();
+            match Command::new("/usr/bin/pkexec").arg(SHELL).args(arguments).status() {
+                Ok(status) if status.code() == Some(127) => sudo()?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => sudo()?,
                 result => result?,
             }
         }
     };
     anyhow::ensure!(status.success(), "elevated installer failed with {status}");
     Ok(())
+}
+
+/// UAC reopens the path. Resolve junctions before taking the locks and give the shell an ordinary path.
+#[cfg(all(windows, feature = "client"))]
+fn resolved_installer_path(installer: &Path) -> Result<PathBuf> {
+    Ok(without_verbatim_prefix(std::fs::canonicalize(installer)?))
+}
+
+#[cfg(all(windows, feature = "client"))]
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    use std::path::{Component, Prefix};
+
+    let mut components = path.components();
+    let Some(Component::Prefix(prefix)) = components.next() else {
+        return path;
+    };
+    let mut ordinary = match prefix.kind() {
+        Prefix::VerbatimDisk(drive) => OsString::from(format!("{}:", char::from(drive))),
+        Prefix::VerbatimUNC(server, share) => {
+            let mut root = OsString::from(r"\\");
+            root.push(server);
+            root.push(r"\");
+            root.push(share);
+            root
+        }
+        _ => return path,
+    };
+    ordinary.push(components.as_path());
+    ordinary.into()
+}
+
+#[cfg(all(windows, feature = "client"))]
+fn pin_executable(path: &Path, digest: &str) -> Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
+
+    // Deny writes and renames before hashing and keep the handle until the elevated process exits.
+    let file = std::fs::File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    anyhow::ensure!(
+        file.metadata()?.is_file() && sha256(&file)? == digest,
+        "installer payload changed: {path:?}"
+    );
+    Ok(file)
 }
 
 #[cfg(all(windows, feature = "client"))]
@@ -563,5 +624,57 @@ mod tests {
         assert_eq!(shell_quote(std::ffi::OsStr::new("a'b $HOME")), "'a'\\''b $HOME'");
         assert_eq!(windows_quote(r#"C:\core's path\"#), r#""C:\core's path\\""#);
         assert_eq!(windows_quote(r#"a"b"#), r#""a\"b""#);
+    }
+
+    #[cfg(all(windows, feature = "client"))]
+    #[test]
+    fn elevation_pins_the_verified_bytes_until_the_child_exits() -> Result<()> {
+        let staging = Staging::new()?;
+        let path = staging.0.join("helper.exe");
+        std::fs::write(&path, b"original")?;
+        let digest = sha256_file(&path)?;
+        let resolved = resolved_installer_path(&path)?;
+        assert!(resolved.is_absolute());
+        for (verbatim, ordinary) in [
+            (r"\\?\C:\Apps\a b.exe", r"C:\Apps\a b.exe"),
+            (r"\\?\UNC\nas\share\a.exe", r"\\nas\share\a.exe"),
+        ] {
+            assert_eq!(without_verbatim_prefix(verbatim.into()), Path::new(ordinary));
+        }
+        let guard = pin_executable(&resolved, &digest)?;
+        assert_eq!(std::fs::read(&path)?, b"original");
+        assert!(std::fs::write(&path, b"replaced").is_err());
+        assert!(std::fs::rename(&path, staging.0.join("other.exe")).is_err());
+        // UAC opens the path again, so no folder on the way to it may be swapped either.
+        assert!(std::fs::rename(&staging.0, staging.0.with_extension("moved")).is_err());
+        drop(guard);
+        std::fs::write(&path, b"replaced")?;
+        assert!(pin_executable(&path, &digest).is_err());
+        Ok(())
+    }
+
+    #[cfg(all(unix, feature = "client"))]
+    #[test]
+    fn elevation_checks_both_private_copies_before_execution() -> Result<()> {
+        let staging = Staging::new()?;
+        let installer = staging.0.join("clash-phoenix-service-install");
+        let service = staging.0.join("clash-phoenix-service");
+        std::fs::write(&installer, b"#!/bin/sh\nexit 42\n")?;
+        std::fs::write(&service, b"service")?;
+        let installer_digest = sha256_file(&installer)?;
+        let service_digest = sha256_file(&service)?;
+        let run = |digest: &str| {
+            Command::new("/bin/sh")
+                .args(["-c", ELEVATE_SCRIPT, "test"])
+                .arg(&staging.0)
+                .args([&installer_digest, digest])
+                .output()
+        };
+        assert_eq!(run(&service_digest)?.status.code(), Some(42));
+        std::fs::write(&service, b"replaced")?;
+        assert_eq!(run(&service_digest)?.status.code(), Some(1));
+        std::fs::write(&installer, b"#!/bin/sh\nexit 0\n")?;
+        assert_eq!(run("")?.status.code(), Some(1));
+        Ok(())
     }
 }

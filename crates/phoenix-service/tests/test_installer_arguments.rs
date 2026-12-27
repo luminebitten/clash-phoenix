@@ -17,8 +17,8 @@ fn non_unicode_arguments_do_not_panic_before_parsing() -> std::io::Result<()> {
 
     // Reject before entering the repair gate or changing any service state.
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_clash-phoenix-service-install"))
-        .arg("--unknown-option")
         .arg(argument)
+        .arg("--unknown-option")
         .output()?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{stderr}");

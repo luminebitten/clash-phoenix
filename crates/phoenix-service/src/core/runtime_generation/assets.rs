@@ -1,7 +1,8 @@
 use crate::core::auth::{AuthenticatedOwner, ServiceError};
 use crate::core::paths::ensure_owner_state_directory;
 use crate::core::trusted_core_location::{require_trusted_core_location, untrusted};
-use crate::{ClashConfig, CoreConfig, RuntimeBundle, ServiceErrorCode, WriterConfig, mihomo_ipc_path};
+use crate::{ClashConfig, CoreConfig, RuntimeAsset, RuntimeBundle, ServiceErrorCode, WriterConfig, mihomo_ipc_path};
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -366,36 +367,56 @@ pub(super) async fn gather_bundle(
     generation: &Path,
 ) -> Result<GatheredBundle, ServiceError> {
     let app_bundle_root = core.trusted_asset_bundle_root();
-    let mut sources = Vec::with_capacity(bundle.assets.len());
-    let mut asset_keys = std::collections::BTreeSet::new();
-    for asset in &bundle.assets {
+    let assets = declared_assets(&bundle.assets)?;
+    let remote = super::staging::declared_remote_providers(&bundle.remote_providers, &assets)?;
+    let mut sources = Vec::with_capacity(assets.len());
+    for asset in assets.into_values() {
         let source = super::source::open_runtime_asset(owner, app_bundle_root.as_deref(), &asset.source)?;
-        let destination = destination_key(&validate_destination(&asset.destination)?)?;
         let metadata = source
             .metadata()
             .map_err(|error| invalid_asset(format!("failed to inspect runtime asset {:?}: {error}", asset.source)))?;
-        if !asset_keys.insert(destination.clone()) {
-            return Err(invalid_asset(format!(
-                "runtime destination {destination:?} is declared as a copied asset twice"
-            )));
-        }
-        let runtime_copy = tokio::fs::symlink_metadata(generation.join(&destination))
+        let runtime_copy = tokio::fs::symlink_metadata(generation.join(&asset.destination))
             .await
             .ok()
             .filter(std::fs::Metadata::is_file)
             .map(|copy| (copy.len(), super::staging::modified_nanos(&copy)));
         sources.push(super::staging::AssetSource {
-            asset: crate::RuntimeAsset {
-                source: asset.source.clone(),
-                destination,
-            },
+            asset,
             len: metadata.len(),
             mtime_ns: super::staging::modified_nanos(&metadata),
             runtime_copy,
         });
     }
-    let remote = super::staging::declared_remote_providers(&bundle.remote_providers, &asset_keys)?;
     Ok(GatheredBundle { sources, remote })
+}
+
+pub(super) fn declared_assets(declared: &[RuntimeAsset]) -> Result<BTreeMap<String, RuntimeAsset>, ServiceError> {
+    let mut assets: BTreeMap<String, RuntimeAsset> = BTreeMap::new();
+    for asset in declared {
+        let destination = destination_key(&validate_destination(&asset.destination)?)?;
+        let key = destination_comparison_key(&destination);
+        if let Some(previous) = assets.get(&key) {
+            // The desktop lists both geosite.dat and GeoSite.dat when they resolve to one source.
+            if previous.source == asset.source
+                && previous.destination != destination
+                && super::staging::CORE_UPDATED_ASSETS.contains(&previous.destination.as_str())
+                && super::staging::CORE_UPDATED_ASSETS.contains(&destination.as_str())
+            {
+                continue;
+            }
+            return Err(invalid_asset(format!(
+                "runtime destination {destination:?} is declared as a copied asset twice"
+            )));
+        }
+        assets.insert(
+            key,
+            RuntimeAsset {
+                source: asset.source.clone(),
+                destination,
+            },
+        );
+    }
+    Ok(assets)
 }
 
 /// Pairs the client path used to locate assets with the approved executable path.
@@ -587,6 +608,39 @@ pub(super) fn destination_key(destination: &Path) -> Result<String, ServiceError
             )))
         }
         _ => Ok(parts.join("/")),
+    }
+}
+
+/// Whether names that differ only in case are one file on the volume of the runtime folders.
+pub(super) fn names_ignore_case() -> bool {
+    // macOS can be installed on a case-sensitive volume.
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+
+        static IGNORE_CASE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            crate::core::paths::service_paths()
+                .ok()
+                .and_then(|paths| std::ffi::CString::new(paths.persistent_state_dir().as_os_str().as_bytes()).ok())
+                // SAFETY: the path is a valid C string for the call.
+                .is_none_or(|path| unsafe {
+                    platform_lib::pathconf(path.as_ptr(), platform_lib::_PC_CASE_SENSITIVE) != 1
+                })
+        });
+        *IGNORE_CASE
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        cfg!(windows)
+    }
+}
+
+/// Preserve the declared spelling in the manifest and on disk, folding only for ownership checks.
+pub(super) fn destination_comparison_key(destination: &str) -> String {
+    if names_ignore_case() {
+        destination.to_lowercase()
+    } else {
+        destination.to_owned()
     }
 }
 

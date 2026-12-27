@@ -353,9 +353,31 @@ impl<T> JsonConvert for T where T: Serialize + for<'de> Deserialize<'de> {}
 #[cfg(test)]
 mod tests {
     use super::{
-        MacosProxyConfig, OwnerIdentity, ProtocolInfo, ProtocolVersion, RuntimeBundle, ServiceErrorCode,
-        StartClashRequest, owner_key,
+        CoreAvailability, CoreInspection, CoreRequirement, InstallationStatus, MacosProxyConfig, OwnerIdentity,
+        ProtocolInfo, ProtocolVersion, RuntimeBundle, ServiceErrorCode, StartClashRequest, owner_key,
     };
+
+    #[test]
+    fn duplicate_core_requirements_cannot_share_one_ready_inspection() {
+        let name = format!("phoenix-mihomo{}", std::env::consts::EXE_SUFFIX);
+        let status = InstallationStatus {
+            service_sha256: String::new(),
+            protocol: ProtocolInfo::current(),
+            cores: [CoreAvailability::Ready, CoreAvailability::DigestMismatch]
+                .map(|availability| CoreInspection {
+                    name: name.clone(),
+                    availability,
+                })
+                .into(),
+            core_busy: false,
+        };
+        let requirements = ["00", "11"].map(|byte| CoreRequirement {
+            name: name.clone(),
+            sha256: Some(byte.repeat(32)),
+        });
+
+        assert!(!status.satisfies(&requirements));
+    }
 
     #[test]
     fn service_250_contract_round_trips_owner_session_and_proxy() {
@@ -504,15 +526,18 @@ pub struct InstallationStatus {
 
 impl InstallationStatus {
     pub fn satisfies(&self, requirements: &[CoreRequirement]) -> bool {
+        let mut names = std::collections::BTreeSet::new();
         self.protocol.build_version == crate::VERSION
             && self
                 .protocol
                 .supports_client(ProtocolVersion::current(), crate::MIN_REQUIRED_SERVICE_REVISION)
             && !requirements.is_empty()
             && requirements.iter().all(|required| {
-                self.cores
-                    .iter()
-                    .any(|core| core.name == required.name && core.availability == CoreAvailability::Ready)
+                names.insert(&required.name)
+                    && self
+                        .cores
+                        .iter()
+                        .any(|core| core.name == required.name && core.availability == CoreAvailability::Ready)
             })
     }
 }

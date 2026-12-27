@@ -20,6 +20,9 @@ const TUN_ADDRESS6: &str = "fdfe:dcba:9876::1/126";
 /// where it does not.
 pub fn adapt_to_core(config: &mut Mapping, core: CoreDialect) {
     raise_tun_mtu(config, core);
+    if core != CoreDialect::Mihomo {
+        use_http2_transport(config);
+    }
     match core {
         CoreDialect::Mihomo => {}
         CoreDialect::ClashRs => adapt_to_clash_rs(config),
@@ -39,6 +42,41 @@ fn raise_tun_mtu(config: &mut Mapping, core: CoreDialect) {
         && mtu.as_u64().is_some_and(|mtu| mtu < IPV6_MIN_MTU)
     {
         *mtu = IPV6_MIN_MTU.into();
+    }
+}
+
+fn proxies(config: &mut Mapping) -> impl Iterator<Item = &mut Mapping> {
+    config
+        .get_mut("proxies")
+        .and_then(Value::as_sequence_mut)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_mapping_mut)
+}
+
+/// Only Mihomo knows the HTTP/1.1 transport. Clash Rust lets such a node fail every connection, and
+/// Meow refuses the profile. Behind TLS, sing-box servers accept the same transport as HTTP/2.
+fn use_http2_transport(config: &mut Mapping) {
+    for proxy in proxies(config) {
+        let is = |key: &str, value: &str| proxy.get(key).and_then(Value::as_str) == Some(value);
+        if !is("type", "vless") || !is("network", "http") || !flag(proxy, "tls", false) {
+            continue;
+        }
+        let http = proxy.remove("http-opts").unwrap_or_default();
+        let first = |value: Option<&Value>| {
+            value
+                .and_then(|value| value.as_sequence().map_or(Some(value), |list| list.first()))
+                .filter(|value| value.as_str().is_some_and(|text| !text.is_empty()))
+                .cloned()
+        };
+        let mut http2 = Mapping::new();
+        http2.insert("path".into(), first(http.get("path")).unwrap_or_else(|| "/".into()));
+        let host = http.get("headers").and_then(|headers| headers.get("Host"));
+        if let Some(host) = first(host).or_else(|| first(proxy.get("servername"))) {
+            http2.insert("host".into(), vec![host].into());
+        }
+        proxy.insert("network".into(), "h2".into());
+        proxy.insert("h2-opts".into(), http2.into());
     }
 }
 
@@ -80,6 +118,16 @@ fn adapt_to_meow(config: &mut Mapping) {
         ledger.insert("enable".into(), false.into());
     }
     config.insert("traffic-ledger".into(), ledger.into());
+
+    // Mihomo also reads numbers written as text. Meow refuses the profile for one in these options.
+    for proxy in proxies(config) {
+        let options = proxy.get_mut("smux").and_then(Value::as_mapping_mut);
+        for value in options.into_iter().flat_map(Mapping::values_mut) {
+            if let Some(number) = value.as_str().and_then(|text| text.parse::<u64>().ok()) {
+                *value = number.into();
+            }
+        }
+    }
 
     if !config.get("tun").is_some_and(Value::is_mapping) {
         return;
@@ -183,6 +231,45 @@ mod tests {
         }
         let without_tun = "{ipv6: true, mode: rule}";
         assert_eq!(adapted(without_tun, CoreDialect::Mihomo), mapping(without_tun));
+    }
+
+    #[test]
+    fn nodes_with_the_http_transport_use_http2_on_the_other_cores() {
+        let node = |fields: &str| format!("proxies: [{{type: vless, {fields}}}]");
+        for (written, expected) in [
+            (
+                "tls: true, servername: a.example, network: http",
+                "tls: true, servername: a.example, network: h2, h2-opts: {path: /, host: [a.example]}",
+            ),
+            (
+                "tls: true, servername: a.example, network: http, http-opts: {path: [/x, /y], headers: {Host: [b.example]}}",
+                "tls: true, servername: a.example, network: h2, h2-opts: {path: /x, host: [b.example]}",
+            ),
+            ("tls: true, network: http", "tls: true, network: h2, h2-opts: {path: /}"),
+            // Without TLS there is no HTTP/2 form of it.
+            ("tls: false, network: http", "tls: false, network: http"),
+            ("tls: true, network: ws", "tls: true, network: ws"),
+        ] {
+            let (written, expected) = (node(written), node(expected));
+            assert_eq!(adapted(&written, CoreDialect::Mihomo), mapping(&written));
+            for core in [CoreDialect::ClashRs, CoreDialect::Meow] {
+                assert_eq!(
+                    adapted(&written, core)["proxies"],
+                    mapping(&expected)["proxies"],
+                    "{core:?}: {written}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn meow_reads_multiplexing_numbers_written_as_text() {
+        let config = "proxies: [{smux: {enabled: true, protocol: h2mux, max-connections: '4', min-streams: 2}}]";
+        assert_eq!(
+            adapted(config, CoreDialect::Meow)["proxies"],
+            mapping("p: [{smux: {enabled: true, protocol: h2mux, max-connections: 4, min-streams: 2}}]")["p"]
+        );
+        assert_eq!(adapted(config, CoreDialect::ClashRs), mapping(config));
     }
 
     #[test]

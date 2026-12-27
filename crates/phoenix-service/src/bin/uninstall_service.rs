@@ -153,18 +153,39 @@ fn main() -> Result<(), Error> {
     let service_name = phoenix_service::SERVICE_SLUG;
 
     if shared::openrc_booted() {
-        let _ = run_command("rc-service", &[service_name, "stop"], debug);
-        let _ = run_command("rc-update", &["del", service_name, "default"], debug);
         let script = shared::openrc_script_path();
-        if script.exists() {
+        if script.try_exists()? {
+            run_command("rc-service", &["--ifstarted", service_name, "stop"], debug)?;
+            let status = shared::system_command("rc-service")?
+                .args([service_name, "status"])
+                .output()?;
+            // supervise-daemon returns 3 for stopped and distinct codes for transitional states.
+            anyhow::ensure!(
+                status.status.code() == Some(3),
+                "OpenRC could not confirm {service_name} stopped: {status:?}"
+            );
+            let _ = run_command("rc-update", &["del", service_name, "default"], debug);
             std::fs::remove_file(&script).map_err(|e| anyhow::anyhow!("Failed to remove OpenRC script: {}", e))?;
         }
     } else {
-        let _ = run_command("systemctl", &["stop", &format!("{}.service", service_name)], debug);
-        let _ = run_command("systemctl", &["disable", &format!("{}.service", service_name)], debug);
-
-        let unit_file = format!("/etc/systemd/system/{}.service", service_name);
-        if std::path::Path::new(&unit_file).exists() {
+        let unit = format!("{service_name}.service");
+        let unit_file = std::path::Path::new("/etc/systemd/system").join(&unit);
+        // Without a running systemd, as in a container or chroot, nothing runs the service.
+        if std::path::Path::new("/run/systemd/system").is_dir() {
+            let stop = run_command("systemctl", &["stop", &unit], debug);
+            let status = shared::system_command("systemctl")?
+                .args(["show", "--property=ActiveState", "--value", &unit])
+                .output()?;
+            // A retry after unit removal can fail to stop an already absent service, and a service that
+            // crashed stays "failed" although nothing of it runs any more.
+            let stopped = matches!(status.stdout.trim_ascii(), b"inactive" | b"failed");
+            if !status.status.success() || !stopped {
+                stop?;
+                anyhow::bail!("systemd could not confirm {unit} stopped: {status:?}");
+            }
+        }
+        let _ = run_command("systemctl", &["disable", &unit], debug);
+        if unit_file.try_exists()? {
             std::fs::remove_file(&unit_file).map_err(|e| anyhow::anyhow!("Failed to remove service file: {}", e))?;
         }
 

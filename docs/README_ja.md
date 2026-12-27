@@ -34,7 +34,23 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 
 Mihomo はアプリに同梱されている。「設定」>「Clashコア」から [Clash Rust](https://github.com/oxi-proxy/clash-rs) や [Meow](https://github.com/meow-rs/meow-rs)、さらに 3 つそれぞれのアルファ版をダウンロードして切り替えられる。Phoenix はまず新しいコアでプロファイルを検証する。コアがプロファイルを拒否した場合や起動に失敗した場合は、それまでのコアが動き続ける。
 
-対応する機能はコアごとに異なる。Mihomo で使えるプロファイルでも、Clash Rust や Meow が拒否または無視するノードの種類やオプションを含むことがある。
+迷ったら Mihomo のままでよい。プロファイルは Mihomo の形式で書かれ、対応するノードの種類も最も多い。Clash Rust では Tor と、サイトごとに最適なノードを学習する Smart グループが使える。Phoenix のグループエディタに Smart はないため、プロファイルの YAML に直接書く。Meow はルールと DNS 設定の対応が Clash Rust よりも Mihomo に近い。Windows の Meow は TUN を有効にした状態での起動に約 6 秒かかり、TUN のオンとオフを切り替えるたびに再起動する。
+
+| | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
+| --- | --- | --- | --- |
+| `ss`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria2`、`wireguard`、`socks5` | ✓ | ✓ | ✓ |
+| `http` | ✓ | – | ✓ |
+| `tuic` | ✓ | ✓（バージョン 5） | – |
+| `ssh` | ✓ | ✓ | – |
+| `snell` | ✓ | – | ✓（バージョン 3 以降） |
+| `ssr`、`hysteria`、`mieru` | ✓ | – | – |
+| `tor` | – | ✓（Windows ARM64 を除く） | – |
+| `smux`、ECH、VLESS の `encryption` | ✓ | – | ✓ |
+| DNS over QUIC、ドメインの検出（sniffer） | ✓ | – | ✓ |
+| Mihomo のルールの種類 | ✓ | 大部分 | ✓ |
+| Smart グループ | – | ✓ | – |
+
+どのコアも、知らない種類のノードを含むプロファイルは受け付けない。ノードの種類には対応していてもトランスポートに対応していない場合、Meow はプロファイルを拒否し、Clash Rust は読み込むがそのノードは接続できない。`network: http` と TLS を使う VLESS ノードは、Phoenix がこの 2 つのコアには HTTP/2 として渡す。sing-box のサーバーはこれを受け付ける。
 
 ## 広告ブロック
 
@@ -54,7 +70,7 @@ Mihomo はアプリに同梱されている。「設定」>「Clashコア」か�
 
 アプリは 1 日 1 回アップデートを確認してバックグラウンドでダウンロードし、インストール準備ができたらサイドバーにボタンを出す。不要なら「設定」でオフにできる。Linux は VM 上のネイティブ Wayland 環境の Sway で動作確認した。Hyprland と macOS はまだ手動で確認していない。
 
-Phoenix は独自のサービスとコアを使う。Clash Verge と同時に使う場合は別々のポートを指定し、システムプロキシ、DNS、TUN の管理はどちらか一方に任せること。Phoenix は独自の設定ディレクトリ（`io.github.georg1ewifey.clash-phoenix`）を使い、Verge の設定には触らない。初回起動時に Clash Verge のサブスクリプションと設定をコピーするか確認する。後から「設定」>「Phoenix 詳細設定」でも実行できる。
+Phoenix は独自のサービスとコアを使う。Linux と macOS では、v2.8.0 以前から更新したあとに「設定」>「Clashコア」>「サービスをインストール」でサービスを一度インストールすること。Clash Verge と同時に使う場合は別々のポートを指定し、システムプロキシ、DNS、TUN の管理はどちらか一方に任せること。Phoenix は独自の設定ディレクトリ（`io.github.georg1ewifey.clash-phoenix`）を使い、Verge の設定には触らない。初回起動時に Clash Verge のサブスクリプションと設定をコピーするか確認する。後から「設定」>「Phoenix 詳細設定」でも実行できる。
 
 ## ショートカット
 

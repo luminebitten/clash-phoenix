@@ -63,6 +63,10 @@ LangString Repair ${LANG_ENGLISH} "Open Clash Phoenix settings to repair the sys
 LangString Repair ${LANG_SIMPCHINESE} "请打开 Clash Phoenix 设置以修复系统服务。"
 LangString Repair ${LANG_RUSSIAN} "Откройте настройки Clash Phoenix для восстановления службы."
 LangString Repair ${LANG_VIETNAMESE} "Mở cài đặt Clash Phoenix để sửa dịch vụ hệ thống."
+LangString RunAgain ${LANG_ENGLISH} "The update is installed, but the old service shared with Clash Verge could not be removed. Run this installer again to retry."
+LangString RunAgain ${LANG_SIMPCHINESE} "更新已安装，但未能移除与 Clash Verge 共用的旧服务。请重新运行此安装程序以重试。"
+LangString RunAgain ${LANG_RUSSIAN} "Обновление установлено, но старую службу, общую с Clash Verge, удалить не удалось. Запустите установщик ещё раз."
+LangString RunAgain ${LANG_VIETNAMESE} "Đã cài đặt bản cập nhật, nhưng không thể gỡ dịch vụ cũ dùng chung với Clash Verge. Hãy chạy lại trình cài đặt này."
 Function .onInit
   ${IfNot} ${AtLeastWin10}
     MessageBox MB_OK|MB_ICONSTOP "Clash Phoenix requires Windows 10 or later." /SD IDOK
@@ -182,14 +186,18 @@ Section "Clash Phoenix"
   ${If} $PreviousPhoenix == 1
     nsExec::ExecToLog '"$INSTDIR\resources\clash-phoenix-service-install.exe" --upgrade-service --install-core "$INSTDIR\phoenix-mihomo.exe" --sha256 "${MIHOMO_SHA256}"'
     Pop $0
-    ${If} $0 != 0
+    ${If} $0 == 0
+      ; Without an owner record this file is the only evidence for a migration retry.
+      Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service.exe"
+    ${ElseIf} $0 == 3
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(RunAgain)" /SD IDOK
+      SetErrorLevel 2
+    ${Else}
       MessageBox MB_OK|MB_ICONEXCLAMATION "$(Repair)" /SD IDOK
       SetErrorLevel 2
     ${EndIf}
 
-    ; The upgrade helper checks for the old bundle before we remove its files.
     Delete /REBOOTOK "$INSTDIR\verge-mihomo.exe"
-    Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service.exe"
     Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service-install.exe"
     Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service-uninstall.exe"
   ${EndIf}
@@ -259,6 +267,7 @@ Section "Uninstall"
   Delete "$INSTDIR\resources\clash-phoenix-service.exe"
   Delete "$INSTDIR\resources\clash-phoenix-service-install.exe"
   Delete "$INSTDIR\resources\clash-phoenix-service-uninstall.exe"
+  Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service.exe"
   RMDir "$INSTDIR\resources"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

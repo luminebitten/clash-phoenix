@@ -83,14 +83,28 @@ struct OwnerGenerationState {
     generation: u64,
 }
 
+fn live_owner_desired_state(owner_key: &str) -> Option<DesiredState> {
+    LIVE_DESIRED_STATE
+        .read()
+        .as_ref()
+        .filter(|(key, _)| key == owner_key)
+        .map(|(_, state)| state.clone())
+}
+
 pub async fn load_owner_desired_state(owner_key: &str) -> Result<DesiredState> {
-    if let Some((key, state)) = LIVE_DESIRED_STATE.read().as_ref()
-        && key == owner_key
-    {
-        return Ok(state.clone());
+    if let Some(state) = live_owner_desired_state(owner_key) {
+        return Ok(state);
     }
+    let _guard = DESIRED_STATE_LOCK.lock().await;
     let path = service_paths()?.for_owner_key(owner_key).desired_state_path();
-    Ok(read_owner_desired_state_resilient(&path).await)
+    Ok(load_owner_desired_state_locked(owner_key, &path).await)
+}
+
+async fn load_owner_desired_state_locked(owner_key: &str, path: &std::path::Path) -> DesiredState {
+    match live_owner_desired_state(owner_key) {
+        Some(state) => state,
+        None => read_owner_desired_state_resilient(path).await,
+    }
 }
 
 pub async fn persist_owner_core_started(owner: &AuthenticatedOwner, config: &ClashConfig) -> Result<DesiredState> {
@@ -238,8 +252,12 @@ pub async fn restore_desired_state() -> Result<()> {
     let path = service_paths()?
         .for_owner_key(&active_owner.owner_key)
         .desired_state_path();
-    let state = read_owner_desired_state_resilient(&path).await;
-    *LIVE_DESIRED_STATE.write() = Some((active_owner.owner_key.clone(), state.clone()));
+    let state = {
+        let _guard = DESIRED_STATE_LOCK.lock().await;
+        let state = read_owner_desired_state_resilient(&path).await;
+        *LIVE_DESIRED_STATE.write() = Some((active_owner.owner_key.clone(), state.clone()));
+        state
+    };
 
     if !state.core_should_be_running {
         CORE_MANAGER.lock().await.proxy_scope().finish().await?;
@@ -308,7 +326,7 @@ fn core_path_is_unusable(error: &anyhow::Error) -> bool {
 async fn update_owner_desired_state(owner_key: &str, update: impl FnOnce(&mut DesiredState)) -> Result<DesiredState> {
     let _guard = DESIRED_STATE_LOCK.lock().await;
     let path = service_paths()?.for_owner_key(owner_key).desired_state_path();
-    let mut state = load_owner_desired_state(owner_key).await?;
+    let mut state = load_owner_desired_state_locked(owner_key, &path).await;
     update(&mut state);
     state.generation = state.generation.saturating_add(1);
     state.updated_at = unix_timestamp_secs();
@@ -327,7 +345,7 @@ async fn update_owner_desired_state(owner_key: &str, update: impl FnOnce(&mut De
     Ok(state)
 }
 
-// Desired state is best-effort; authorization state remains strict.
+// Hold DESIRED_STATE_LOCK through quarantine so a corrupt read cannot rename a newer write.
 async fn read_owner_desired_state_resilient(path: &std::path::Path) -> DesiredState {
     if let Err(error) = secure_state_file_if_exists(path) {
         warn!(
@@ -354,7 +372,7 @@ async fn read_owner_desired_state_resilient(path: &std::path::Path) -> DesiredSt
     match serde_json::from_slice(&content) {
         Ok(state) => state,
         Err(parse_error) => {
-            match quarantine_corrupt_owner_desired_state(path).await {
+            match quarantine_corrupt_owner_desired_state(path) {
                 Ok(backup) => warn!(
                     "Quarantined corrupt owner desired state {:?} at {:?}: {}",
                     path, backup, parse_error
@@ -369,10 +387,10 @@ async fn read_owner_desired_state_resilient(path: &std::path::Path) -> DesiredSt
     }
 }
 
-async fn quarantine_corrupt_owner_desired_state(path: &std::path::Path) -> Result<std::path::PathBuf> {
+fn quarantine_corrupt_owner_desired_state(path: &std::path::Path) -> Result<std::path::PathBuf> {
     let backup = sibling_state_path(path, "corrupt");
-    tokio::fs::rename(path, &backup)
-        .await
+    // A cancelled status request must not leave a background rename running after it drops the lock.
+    std::fs::rename(path, &backup)
         .with_context(|| format!("failed to quarantine corrupt state {path:?} at {backup:?}"))?;
     Ok(backup)
 }

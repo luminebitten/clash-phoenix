@@ -2,9 +2,9 @@
 //! Undeclared paths are rejected before target lookup.
 
 use super::assets::{
-    RUNTIME_CONFIG_FILE_NAME, destination_key, invalid_asset, resolve_in_generation, validate_destination,
+    destination_comparison_key, destination_key, invalid_asset, resolve_in_generation, validate_destination,
 };
-use super::staging::{CORE_UPDATED_ASSETS, MANIFEST_FILE_NAME, SourceIdentity, modified_nanos, read_manifest};
+use super::staging::{CORE_UPDATED_ASSETS, SourceIdentity, modified_nanos, read_manifest};
 use crate::RuntimeFileOutcome;
 use crate::core::auth::{AuthenticatedOwner, ServiceError};
 use crate::core::paths::service_paths;
@@ -24,22 +24,38 @@ pub(crate) async fn read_runtime_file(
         .runtime_dir();
     let key = destination_key(&validate_destination(destination)?)?;
     let manifest = read_manifest(&generation).await.map_err(invalid_asset)?;
-    let copied_from = manifest
-        .assets
-        .get(&key)
-        .filter(|_| CORE_UPDATED_ASSETS.contains(&key.as_str()));
-    if copied_from.is_none() && !manifest.remote_providers.contains_key(&key) {
+    let (declared, copied_from) = if CORE_UPDATED_ASSETS.contains(&key.as_str())
+        && let Some((name, source)) = declaration(&manifest.assets, &key)
+        && CORE_UPDATED_ASSETS.contains(&name)
+    {
+        (name, Some(source))
+    } else if let Some((name, _)) = declaration(&manifest.remote_providers, &key) {
+        (name, None)
+    } else {
         return Err(invalid_asset(format!(
             "runtime file {key:?} is not a declared provider cache or geo database"
         )));
-    }
+    };
     read_chunk(
         &generation,
-        &resolve_in_generation(&generation, destination)?,
+        &resolve_in_generation(&generation, declared)?,
         offset,
         copied_from,
     )
     .await
+}
+
+// An alias must open the spelling the service actually staged, even on case-sensitive volumes.
+fn declaration<'a, T>(entries: &'a std::collections::BTreeMap<String, T>, key: &str) -> Option<(&'a str, &'a T)> {
+    entries
+        .get_key_value(key)
+        .or_else(|| {
+            let wanted = destination_comparison_key(key);
+            entries
+                .iter()
+                .find(|(name, _)| destination_comparison_key(name) == wanted)
+        })
+        .map(|(name, value)| (name.as_str(), value))
 }
 
 async fn read_chunk(
@@ -62,19 +78,11 @@ async fn read_chunk(
     // Resolve filesystem aliases (including Windows 8.3 names) before checking reserved files.
     let canonical = tokio::fs::canonicalize(path).await.map_err(unreadable)?;
     let canonical_generation = tokio::fs::canonicalize(generation).await.map_err(unreadable)?;
-    if !canonical.starts_with(&canonical_generation)
-        || canonical
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| {
-                name.eq_ignore_ascii_case(RUNTIME_CONFIG_FILE_NAME) || name.eq_ignore_ascii_case(MANIFEST_FILE_NAME)
-            })
-    {
-        return Err(invalid_asset(format!(
-            "runtime file {path:?} resolves to a file the generation owns"
-        )));
-    }
-    let mut file = tokio::fs::File::open(path).await.map_err(unreadable)?;
+    let relative = canonical
+        .strip_prefix(&canonical_generation)
+        .map_err(|_| invalid_asset(format!("runtime file {path:?} resolves outside the generation")))?;
+    destination_key(relative)?;
+    let mut file = tokio::fs::File::open(&canonical).await.map_err(unreadable)?;
     let metadata = file.metadata().await.map_err(unreadable)?;
     let len = metadata.len();
     // The service read a copied asset with its own rights, so an unchanged copy is not the owner's to read.
@@ -104,4 +112,47 @@ fn hex_encode(bytes: &[u8]) -> String {
         let _ = write!(encoded, "{byte:02x}");
     }
     encoded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_chunk;
+    use crate::RuntimeFileOutcome;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_coalesced_alias_uses_the_declared_spelling() {
+        let names = std::collections::BTreeMap::from([("geosite.dat".to_owned(), ())]);
+        assert_eq!(super::declaration(&names, "GeoSite.dat"), Some(("geosite.dat", &())));
+    }
+
+    #[tokio::test]
+    async fn generation_names_are_reserved_only_at_the_resolved_root() -> anyhow::Result<()> {
+        let generation = std::env::temp_dir().join(format!("runtime-readback-{}", std::process::id()));
+        let providers = generation.join("providers");
+        std::fs::create_dir(&generation)?;
+        std::fs::create_dir(&providers)?;
+        for name in ["config.yaml", ".runtime-manifest.json"] {
+            let nested = providers.join(name);
+            let reserved = generation.join(name);
+            std::fs::write(&nested, b"cache")?;
+            std::fs::write(&reserved, b"private")?;
+            assert!(matches!(
+                read_chunk(&generation, &nested, 0, None).await?,
+                RuntimeFileOutcome::Chunk { len: 5, .. }
+            ));
+            assert!(read_chunk(&generation, &reserved, 0, None).await.is_err());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&generation, providers.join("alias"))?;
+            assert!(
+                read_chunk(&generation, &providers.join("alias/config.yaml"), 0, None)
+                    .await
+                    .is_err()
+            );
+        }
+        std::fs::remove_dir_all(generation)?;
+        Ok(())
+    }
 }
