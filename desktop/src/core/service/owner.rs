@@ -48,11 +48,18 @@ struct OwnerRecoveryPolicy {
 }
 
 /// The macOS proxy is machine-wide and only the helper may write it, for the session it still
-/// honours; a displaced or unreachable owner must leave it alone. Elsewhere the proxy belongs to
-/// the account.
-const fn owner_recovery_policy(reason: OwnerRecoveryReason, is_macos: bool) -> OwnerRecoveryPolicy {
+/// honours. Elsewhere a replacement session in the same account manages that account's proxy.
+const fn owner_recovery_policy(
+    reason: OwnerRecoveryReason,
+    is_macos: bool,
+    account_active: bool,
+) -> OwnerRecoveryPolicy {
     OwnerRecoveryPolicy {
-        reset_system_proxy: !is_macos || matches!(reason, OwnerRecoveryReason::SameOwnerFailure),
+        reset_system_proxy: match reason {
+            OwnerRecoveryReason::Displaced => !is_macos && !account_active,
+            OwnerRecoveryReason::TransportFailure => !is_macos,
+            OwnerRecoveryReason::SameOwnerFailure => true,
+        },
     }
 }
 
@@ -120,7 +127,7 @@ async fn probe_owner(
     core_restarts: &mut Option<u32>,
 ) -> (OwnerStep, Option<ServiceStatusSnapshot>) {
     let (sample, status) = read_owner_sample().await;
-    if let Some(status) = &status {
+    if let (OwnerSample::Status { .. }, Some(status)) = (sample, &status) {
         log_core_restarts(core_restarts, status);
     }
     let mut step = watch.observe(sample);
@@ -198,9 +205,9 @@ async fn read_owner_sample() -> (OwnerSample, Option<ServiceStatusSnapshot>) {
         return (OwnerSample::Unreadable, None);
     };
 
-    // A session that no longer matches is another owner's, whatever the flags say.
+    // Status exposes an active generation only for the authenticated account.
     if !session_matches_active_status(status.is_active, status.active_generation) {
-        return (OwnerSample::NotActive, None);
+        return (OwnerSample::NotActive, Some(status));
     }
 
     let sample = OwnerSample::Status {
@@ -217,6 +224,17 @@ fn session_matches_active_status(is_active: bool, active_generation: Option<u64>
         .lock()
         .as_ref()
         .is_some_and(|session| session_matches_status(&session.proof, is_active, active_generation))
+}
+
+impl CoreManager {
+    /// A controlled stop clears the account proxy before the Service can reject a stale session.
+    pub(in crate::core) async fn service_session_replaced(&self) -> bool {
+        if !matches!(*self.get_running_mode(), RunningMode::Service) {
+            return false;
+        }
+        let (sample, status) = read_owner_sample().await;
+        matches!(sample, OwnerSample::NotActive) && status.is_some_and(|status| status.is_active)
+    }
 }
 
 pub(super) fn cancel_owner_monitors() {
@@ -250,7 +268,7 @@ pub(super) async fn recover_after_owner_loss(
     {
         return;
     }
-    recover_after_owner_loss_while_locked(reason).await;
+    recover_while_locked(reason, status.is_some_and(|status| status.is_active)).await;
     // Still under the lifecycle lock, so a later start is the one that clears it.
     if let (OwnerRecoveryReason::SameOwnerFailure, Some(status)) = (reason, status) {
         report_service_core_stopped(status);
@@ -270,17 +288,21 @@ fn claim_owner_recovery_generation(generation: &AtomicU64, captured_generation: 
         .map(|_| recovery_generation)
 }
 
-#[tracing::instrument(skip_all, level = "info", fields(reason = ?reason))]
 pub(super) async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
+    recover_while_locked(reason, false).await;
+}
+
+#[tracing::instrument(skip_all, level = "info", fields(reason = ?reason))]
+async fn recover_while_locked(reason: OwnerRecoveryReason, account_active: bool) {
     logging!(
         warn,
         Type::Service,
-        "service owner recovery ({reason:?}); clearing local proxy and PAC state"
+        "service owner recovery ({reason:?}); stopping the local proxy guard"
     );
     mark_service_unavailable_after_owner_loss(&RUN_STATE, reason);
     proxy_control::stop_guard().await;
     let displaced = matches!(reason, OwnerRecoveryReason::Displaced);
-    let policy = owner_recovery_policy(reason, cfg!(target_os = "macos"));
+    let policy = owner_recovery_policy(reason, cfg!(target_os = "macos"), account_active);
     // Clear while still in Service mode with the session: on macOS it routes through the helper.
     if policy.reset_system_proxy {
         clear_proxy_after_owner_loss().await;
@@ -381,11 +403,13 @@ mod tests {
             OwnerRecoveryReason::TransportFailure,
         ] {
             assert_eq!(
-                owner_recovery_policy(reason, true).reset_system_proxy,
+                owner_recovery_policy(reason, true, false).reset_system_proxy,
                 reason == OwnerRecoveryReason::SameOwnerFailure
             );
-            assert!(owner_recovery_policy(reason, false).reset_system_proxy);
+            assert!(owner_recovery_policy(reason, false, false).reset_system_proxy);
         }
+        assert!(!owner_recovery_policy(OwnerRecoveryReason::Displaced, false, true).reset_system_proxy);
+        assert!(owner_recovery_policy(OwnerRecoveryReason::SameOwnerFailure, false, true).reset_system_proxy);
 
         let generation = AtomicU64::new(7);
         assert_eq!(claim_owner_recovery_generation(&generation, 7), Some(8));

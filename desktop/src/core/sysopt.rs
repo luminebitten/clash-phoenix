@@ -1,7 +1,7 @@
 use crate::{
     config::{Config, MixedPort},
     core::{
-        clash_verge,
+        CoreManager, clash_verge,
         proxy_control::{self, SystemProxyStateUnknown},
     },
     singleton,
@@ -560,6 +560,10 @@ impl Sysopt {
         let mut proxy_state = self.proxy_state_lock.lock().await;
         let guard = self.guard.lock().await;
         let drained = Self::drain_guard(&guard).await;
+
+        if CoreManager::global().service_session_replaced().await {
+            return Ok(());
+        }
 
         let applied_port = applied_port(&proxy_state);
 
