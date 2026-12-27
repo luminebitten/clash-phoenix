@@ -608,11 +608,10 @@ impl CoreManager {
                         delay.as_millis()
                     );
 
-                    if !delay.is_zero() {
-                        tokio::select! {
-                            _ = &mut shutdown_rx => break 'watchdog,
-                            _ = tokio::time::sleep(delay) => {}
-                        }
+                    tokio::select! {
+                        biased;
+                        _ = &mut shutdown_rx => break 'watchdog,
+                        _ = tokio::time::sleep(delay) => {}
                     }
 
                     if let Err(error) = prepare_core_ipc_socket(&config.core_config.core_ipc_path, &owner) {
@@ -628,13 +627,18 @@ impl CoreManager {
                     match run_with_logging(&config.core_config.core_path, &args, &owner).await {
                         Ok(mut new_guard) => {
                             let new_pid = new_guard.id();
-                            if let Err(error) = new_guard
-                                .await_ipc(config.core_config.core_ipc_path.clone(), owner.clone())
-                                .await
-                            {
-                                error!("Failed to secure restarted core IPC: {error:#}");
-                                if let Err(kill_error) = new_guard.terminate(Duration::ZERO).await {
-                                    error!("Failed to terminate core after IPC hardening failure: {kill_error:#}");
+                            let stop = tokio::select! {
+                                biased;
+                                kill_by = &mut shutdown_rx => Some((term_grace(kill_by.unwrap_or(None)), false)),
+                                result = new_guard.await_ipc(config.core_config.core_ipc_path.clone(), owner.clone()) => {
+                                    result.err().map(|error| {
+                                        error!("Failed to secure restarted core IPC: {error:#}");
+                                        (Duration::ZERO, true)
+                                    })
+                                }
+                            };
+                            if let Some((grace, retry)) = stop {
+                                if let Err(kill_error) = new_guard.terminate(grace).await {
                                     shared_status.write().started(new_pid);
                                     if let Err(record_error) = write_runtime_record_for_config(
                                         new_pid,
@@ -647,8 +651,10 @@ impl CoreManager {
                                     }
                                     *failed_child_arc.lock().await = Some(new_guard);
                                     set_core_lifecycle_state(ServiceLifecycleState::Fatal);
-                                    return Err(kill_error
-                                        .context("failed to terminate restarted core after IPC hardening failure"));
+                                    return Err(kill_error.context("failed to terminate restarting core"));
+                                }
+                                if !retry {
+                                    break 'watchdog;
                                 }
                                 consecutive_attempt += 1;
                                 let now = Instant::now();

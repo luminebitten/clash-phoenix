@@ -357,6 +357,62 @@ async fn status_and_logs_do_not_wait_for_another_owners_start() -> Result<()> {
 }
 
 #[cfg(unix)]
+fn gated_start(gate: &std::path::Path, token: &str) -> StartClashRequest {
+    StartClashRequest {
+        runtime: RuntimeBundle {
+            yaml: format!("mode: direct\nfixture-ready-gate: {}\n", gate.display()),
+            assets: Vec::new(),
+            remote_providers: Vec::new(),
+            core_path: common::test_bin_path("mock_binary").to_string_lossy().into_owned(),
+        },
+        proposed_session_token: token.to_owned(),
+        macos_proxy: None,
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[serial]
+async fn stop_interrupts_watchdog_restart_before_ipc_is_ready() -> Result<()> {
+    let server = start_server().await?;
+    let credentials = common::owner_credentials();
+    let root = std::env::temp_dir().join(format!("service-stop-restart-{}", std::process::id()));
+    std::fs::create_dir(&root)?;
+    let gate = root.join("core.gate");
+    let waiting = gate.with_extension("waiting");
+    std::fs::write(&gate, b"ready")?;
+    let token = "97".repeat(32);
+    let response = start_clash(&credentials, &gated_start(&gate, &token)).await?;
+    anyhow::ensure!(response.code == 0, "{}", response.message);
+    let session = OwnerSessionProof {
+        generation: response.data.context("no start result")?.session.generation,
+        token,
+    };
+    let pid: i32 = std::fs::read_to_string(&waiting)?.parse()?;
+    let status = get_status(&credentials).await?.data.context("no status")?;
+    assert!(pid > 0 && status.core_pid == Some(pid as u32));
+    std::fs::remove_file(&gate)?;
+    std::fs::remove_file(&waiting)?;
+    assert_eq!(unsafe { platform_lib::kill(pid, platform_lib::SIGKILL) }, 0);
+    wait_until("watchdog restart", async || {
+        waiting.metadata().is_ok_and(|file| file.len() > 0)
+    })
+    .await?;
+    let restarted: i32 = std::fs::read_to_string(&waiting)?.parse()?;
+
+    let stopped = tokio::time::timeout(Duration::from_secs(5), stop_clash(&credentials, &session)).await??;
+    assert_eq!(stopped.code, 0, "{}", stopped.message);
+    assert_ne!(
+        unsafe { platform_lib::kill(restarted, 0) },
+        0,
+        "restarted core survived Stop"
+    );
+    stop_server(server).await?;
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(unix)]
 #[tokio::test]
 #[serial]
 async fn cancelled_start_is_owned_until_shutdown_finishes_and_reaps_the_core() -> Result<()> {
@@ -365,16 +421,7 @@ async fn cancelled_start_is_owned_until_shutdown_finishes_and_reaps_the_core() -
     let root = std::env::temp_dir().join(format!("service-cancel-start-{}", std::process::id()));
     std::fs::create_dir_all(&root)?;
     let gate = root.join("core.gate");
-    let request = StartClashRequest {
-        runtime: RuntimeBundle {
-            yaml: format!("mode: direct\nfixture-ready-gate: {}\n", gate.display()),
-            assets: Vec::new(),
-            remote_providers: Vec::new(),
-            core_path: common::test_bin_path("mock_binary").to_string_lossy().into_owned(),
-        },
-        proposed_session_token: "96".repeat(32),
-        macos_proxy: None,
-    };
+    let request = gated_start(&gate, &"96".repeat(32));
     let caller_credentials = credentials.clone();
     let caller = tokio::spawn(async move { start_clash(&caller_credentials, &request).await });
     wait_until("admitted core startup", async || {
