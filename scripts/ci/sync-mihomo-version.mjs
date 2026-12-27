@@ -34,9 +34,14 @@ async function main() {
   const section = content.slice(start, end === -1 ? undefined : end)
   const line =
     /^(\s*-\s*(?:\*\*)?\s*Mihomo(?:\(Meta\))?\s*内核升级至\s*)v?\d+(?:\.\d+)+(?:[-+][^\s*]+)?((?:\*\*)?[\t ]*)$/m
-  const nextSection = line.test(section)
-    ? section.replace(line, `$1${version}$2`)
-    : `\n\n- **Mihomo 内核升级至 ${version}**${section.replace(/^\n*/, '\n\n')}`
+  const englishLine =
+    /^(\s*-\s*(?:\*\*)?\s*Mihomo core\s*)v?\d+(?:\.\d+)+(?:[-+][^\s*]+)?((?:\*\*)?[\t ]*)$/m
+  const translated = englishLine.test(section)
+    ? section.replace(englishLine, `$1${version}$2`)
+    : section.replace(/^### English\n+/m, `$&- **Mihomo core ${version}**\n\n`)
+  const nextSection = line.test(translated)
+    ? translated.replace(line, `$1${version}$2`)
+    : `\n\n- **Mihomo 内核升级至 ${version}**${translated.replace(/^\n*/, '\n\n')}`
   const nextContent =
     content.slice(0, start) +
     nextSection +

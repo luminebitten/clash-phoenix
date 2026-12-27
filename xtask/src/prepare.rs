@@ -3,7 +3,7 @@ use crate::{
     cli::PrepareArgs,
     config::{
         BuildProfile, DesktopManifest, ProductMetadata, ServiceDependency, WorkspaceLayout, is_usable_version,
-        parse_mihomo_version_from_changelog, resolve_service_release,
+        resolve_service_release,
     },
     download::{
         CacheManifest, DownloadClient, ExpectedFormat, MAX_DOWNLOAD_BYTES, VersionCache, sha256_hex, write_file_atomic,
@@ -170,13 +170,6 @@ pub async fn prepare(layout: &WorkspaceLayout, args: &PrepareArgs) -> Result<Pre
 }
 
 async fn resolve_mihomo_version(layout: &WorkspaceLayout, force: bool, client: &DownloadClient) -> Result<String> {
-    let changelog_path = layout.workspace_root.join("Changelog.md");
-    if let Ok(changelog) = fs::read_to_string(&changelog_path)
-        && let Some(pinned) = parse_mihomo_version_from_changelog(&changelog)
-    {
-        return Ok(pinned);
-    }
-
     let version_cache_path = layout.cache_dir.join("version_cache.json");
     let mut version_cache = VersionCache::load(&version_cache_path);
     if !force

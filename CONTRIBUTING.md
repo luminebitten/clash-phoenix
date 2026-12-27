@@ -51,8 +51,8 @@ cargo build --locked -p clash-phoenix
 cargo run --locked -p clash-phoenix
 ```
 
-`prepare` stages the compatible core, service helpers and resources in the target
-directory. Repeat with `--release` before a release build. Pass the same explicit
+`prepare` stages the latest stable Mihomo core, service helpers and resources in the
+target directory. Repeat with `--release` before a release build. Pass the same explicit
 `--target TRIPLE` to preparation, build and packaging when targeting another platform.
 Omit `--target` consistently for the host's normal output folder.
 
