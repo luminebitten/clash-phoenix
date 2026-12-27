@@ -24,6 +24,10 @@ use windows_sys::Win32::{
     Storage::FileSystem::SYNCHRONIZE,
     System::{
         LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
+        Services::{
+            CloseServiceHandle, ControlService, OpenSCManagerW, OpenServiceW, SC_MANAGER_CONNECT,
+            SERVICE_CONTROL_PARAMCHANGE, SERVICE_PAUSE_CONTINUE, SERVICE_STATUS,
+        },
         Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject},
     },
 };
@@ -168,15 +172,42 @@ fn set_servers(family: &str, interface: &str, servers: &str) -> io::Result<()> {
     if connected && error.raw_os_error() != Some(ERROR_PROC_NOT_FOUND as i32) {
         return Err(error);
     }
+    write_servers(family, interface, servers)?;
+    // An adapter that is not plugged in reads them when it connects.
+    if connected { reload_dns_client() } else { Ok(()) }
+}
+
+fn write_servers(family: &str, interface: &str, servers: &str) -> io::Result<()> {
     LOCAL_MACHINE
         .options()
         .read()
         .write()
         .open(format!(r"{}\{interface}", interfaces(family)))?
         .set_string("NameServer", servers)?;
-    // An adapter that is not plugged in has nothing else. Before Windows 10 2004, one that is takes the servers over
-    // when it connects again.
-    if connected { Err(error) } else { Ok(()) }
+    Ok(())
+}
+
+/// Makes Windows use the written servers. Before Windows 10 2004, nothing else does while the adapter is connected.
+fn reload_dns_client() -> io::Result<()> {
+    // SAFETY: each handle is checked before use and closed once.
+    unsafe {
+        let manager = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+        if manager.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let client = OpenServiceW(manager, w!("Dnscache"), SERVICE_PAUSE_CONTINUE);
+        let mut status = SERVICE_STATUS::default();
+        let result = if client.is_null() || ControlService(client, SERVICE_CONTROL_PARAMCHANGE, &raw mut status) == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        };
+        if !client.is_null() {
+            CloseServiceHandle(client);
+        }
+        CloseServiceHandle(manager);
+        result
+    }
 }
 
 fn interface_id(interface: &str) -> io::Result<GUID> {
@@ -214,7 +245,11 @@ fn set_live_servers(family: &str, interface: GUID, servers: &str) -> io::Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{IPV4, IPV6, Servers, configured, restore_from, save_to, taken_over};
+    use super::{IPV4, IPV6, Servers, configured, reload_dns_client, restore_from, save_to, taken_over, write_servers};
+    use std::{
+        net::{ToSocketAddrs as _, UdpSocket},
+        time::{Duration, Instant},
+    };
 
     fn servers(entries: &[(&str, &str, &str)]) -> Servers {
         let mut servers = Servers::new();
@@ -255,7 +290,53 @@ mod tests {
         assert!(automatic.iter().all(|(_, _, servers)| servers.is_empty()));
     }
 
+    /// Newer Windows never takes this way, and trying it changes the DNS servers of the machine.
     #[test]
+    #[serial_test::serial]
+    fn written_servers_are_used_at_once() -> anyhow::Result<()> {
+        struct Restore(Servers);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                for (interface, servers) in &self.0[IPV4] {
+                    let _ = write_servers(IPV4, interface, servers);
+                }
+                let _ = reload_dns_client();
+            }
+        }
+        /// Whether a lookup of `name` reaches the server on the loopback address.
+        fn is_asked(server: &UdpSocket, name: &'static str) -> bool {
+            let lookup = std::thread::spawn(move || (name, 0).to_socket_addrs().is_ok());
+            let label = name.split('.').next().unwrap_or(name).as_bytes();
+            let start = Instant::now();
+            let mut query = [0; 512];
+            while start.elapsed() < Duration::from_secs(20) {
+                match server.recv(&mut query) {
+                    Ok(length) if query[..length].windows(label.len()).any(|part| part == label) => return true,
+                    Err(_) if lookup.is_finished() => return false,
+                    _ => {}
+                }
+            }
+            false
+        }
+
+        if std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted") {
+            return Ok(());
+        }
+        let server = UdpSocket::bind("127.0.0.1:53")?;
+        server.set_read_timeout(Some(Duration::from_millis(200)))?;
+        let restore = Restore(configured()?);
+        for interface in restore.0[IPV4].keys() {
+            write_servers(IPV4, interface, "127.0.0.1")?;
+        }
+        reload_dns_client()?;
+        assert!(is_asked(&server, "phoenix-taken-over.example"));
+        drop(restore);
+        assert!(!is_asked(&server, "phoenix-given-back.example"));
+        Ok(())
+    }
+
+    #[test]
+    #[serial_test::serial]
     fn meow_leaves_a_record_of_every_adapter_until_it_has_ended() -> anyhow::Result<()> {
         let record = std::env::temp_dir().join(format!("phoenix-adapter-dns-{}.json", std::process::id()));
         save_to(&record, "phoenix-mihomo.exe".as_ref())?;
