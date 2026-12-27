@@ -34,6 +34,9 @@
 - 修复卸载 Clash Verge 后，Phoenix 的虚拟网卡模式无法使用
 - 修复「连接」页的搜索会匹配没有显示出来的进程路径和连接 ID
 - 修复首页与侧边栏的流量图比例不同，短时高速下载会压平首页的曲线
+- 修复切换虚拟网卡模式等操作重启内核后，流量图被清空
+- 修复窗口失去焦点后流量图暂停；如需暂停，请在「界面设置」中重新开启
+- 修复刚关闭虚拟网卡模式就开启系统代理时，提示内核未运行
 
 **🖥️ Windows**
 
@@ -78,6 +81,9 @@
 - Fixed TUN mode in Phoenix failing after Clash Verge was uninstalled
 - Fixed the search on the Connections page matching process paths and connection IDs that are not shown
 - Fixed the traffic graphs on Home and in the sidebar using different scales, so one fast download flattened the graph on Home
+- Fixed the traffic graphs being cleared when the core restarts, for example when TUN mode is switched
+- Fixed the traffic graphs pausing while another window has the focus; if you want that, turn it on again under Layout Setting
+- Fixed an error that the core is not running when turning on the system proxy right after turning off TUN mode
 
 **🖥️ Windows**
 

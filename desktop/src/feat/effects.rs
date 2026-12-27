@@ -80,7 +80,7 @@ verge_registry! {
     enable_traffic_history => ([ClashConfig] AfterCommit TrafficHistory);
     enable_memory_usage => NoEffect;
     enable_group_icon => NoEffect;
-    pause_render_traffic_stats_on_blur => NoEffect;
+    pause_traffic_stats_on_blur => NoEffect;
     common_tray_icon => [TrayIcon];
     #[cfg(target_os = "macos")]
     tray_icon => [TrayIcon];

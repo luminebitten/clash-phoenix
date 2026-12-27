@@ -154,8 +154,12 @@ impl Meter {
             self.fallback = None;
         }
         if !running {
-            self.traffic = None;
             self.memory_stream = None;
+            if self.traffic.take().is_some() {
+                self.stop();
+                cx.emit(Sampled);
+                cx.notify();
+            }
             return;
         }
         if self.traffic.is_none() {
@@ -225,14 +229,11 @@ impl Meter {
         self.visible && (changed || self.graph_enabled)
     }
 
-    pub(super) fn clear(&mut self, cx: &mut Context<Self>) {
-        self.fallback = None;
+    /// The core has ended. Its readings stay, so that a restart only leaves a gap in the graph.
+    fn stop(&mut self) {
         self.current = Sample::default();
         self.memory = 0;
         self.pending_memory = 0;
-        self.history.clear();
-        cx.emit(Sampled);
-        cx.notify();
     }
 
     pub(super) fn trace(&self, graph: &Graph, style: Style, cx: &App) -> Trace {
@@ -858,6 +859,11 @@ mod tests {
         assert!(!meter.record(sample, Reading::new(sample)));
         meter.visible = true;
         assert!(meter.record(sample, Reading::new(sample)));
+        assert_eq!(meter.history.len(), 2);
+
+        // Switching TUN restarts some cores.
+        meter.stop();
+        assert!(meter.current == Sample::default());
         assert_eq!(meter.history.len(), 2);
     }
 

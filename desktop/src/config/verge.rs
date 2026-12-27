@@ -42,7 +42,8 @@ pub struct IVerge {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enable_group_icon: Option<bool>,
 
-    pub pause_render_traffic_stats_on_blur: Option<bool>,
+    /// Until 2.7 this was on by default and saved for everyone, under a name that is no longer read.
+    pub pause_traffic_stats_on_blur: Option<bool>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub common_tray_icon: Option<bool>,
@@ -495,7 +496,7 @@ impl IVerge {
             enable_memory_usage: Some(true),
             enable_group_icon: Some(true),
             // An unfocused window is often still in view, such as on another monitor.
-            pause_render_traffic_stats_on_blur: Some(false),
+            pause_traffic_stats_on_blur: Some(false),
             #[cfg(target_os = "macos")]
             tray_icon: Some("monochrome".into()),
             menu_icon: Some("monochrome".into()),
@@ -576,7 +577,7 @@ impl IVerge {
         patch_opt_field!(self, patch, enable_traffic_history);
         patch_opt_field!(self, patch, enable_memory_usage);
         patch_opt_field!(self, patch, enable_group_icon);
-        patch_opt_field!(self, patch, pause_render_traffic_stats_on_blur);
+        patch_opt_field!(self, patch, pause_traffic_stats_on_blur);
         #[cfg(target_os = "macos")]
         patch_opt_field!(self, patch, tray_icon);
         patch_opt_field!(self, patch, menu_icon);
