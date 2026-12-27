@@ -1,7 +1,9 @@
 //! Reads manifest-declared provider caches and geo databases from the private runtime directory.
 //! Undeclared paths are rejected before target lookup.
 
-use super::assets::{destination_key, invalid_asset, resolve_in_generation, validate_destination};
+use super::assets::{
+    destination_comparison_key, destination_key, invalid_asset, resolve_in_generation, validate_destination,
+};
 use super::staging::{CORE_UPDATED_ASSETS, SourceIdentity, modified_nanos, read_manifest};
 use crate::RuntimeFileOutcome;
 use crate::core::auth::{AuthenticatedOwner, ServiceError};
@@ -22,22 +24,38 @@ pub(crate) async fn read_runtime_file(
         .runtime_dir();
     let key = destination_key(&validate_destination(destination)?)?;
     let manifest = read_manifest(&generation).await.map_err(invalid_asset)?;
-    let copied_from = manifest
-        .assets
-        .get(&key)
-        .filter(|_| CORE_UPDATED_ASSETS.contains(&key.as_str()));
-    if copied_from.is_none() && !manifest.remote_providers.contains_key(&key) {
+    let (declared, copied_from) = if CORE_UPDATED_ASSETS.contains(&key.as_str())
+        && let Some((name, source)) = declaration(&manifest.assets, &key)
+        && CORE_UPDATED_ASSETS.contains(&name)
+    {
+        (name, Some(source))
+    } else if let Some((name, _)) = declaration(&manifest.remote_providers, &key) {
+        (name, None)
+    } else {
         return Err(invalid_asset(format!(
             "runtime file {key:?} is not a declared provider cache or geo database"
         )));
-    }
+    };
     read_chunk(
         &generation,
-        &resolve_in_generation(&generation, destination)?,
+        &resolve_in_generation(&generation, declared)?,
         offset,
         copied_from,
     )
     .await
+}
+
+// An alias must open the spelling the service actually staged, even on case-sensitive volumes.
+fn declaration<'a, T>(entries: &'a std::collections::BTreeMap<String, T>, key: &str) -> Option<(&'a str, &'a T)> {
+    entries
+        .get_key_value(key)
+        .or_else(|| {
+            let wanted = destination_comparison_key(key);
+            entries
+                .iter()
+                .find(|(name, _)| destination_comparison_key(name) == wanted)
+        })
+        .map(|(name, value)| (name.as_str(), value))
 }
 
 async fn read_chunk(
@@ -100,6 +118,13 @@ fn hex_encode(bytes: &[u8]) -> String {
 mod tests {
     use super::read_chunk;
     use crate::RuntimeFileOutcome;
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn a_coalesced_alias_uses_the_declared_spelling() {
+        let names = std::collections::BTreeMap::from([("geosite.dat".to_owned(), ())]);
+        assert_eq!(super::declaration(&names, "GeoSite.dat"), Some(("geosite.dat", &())));
+    }
 
     #[tokio::test]
     async fn generation_names_are_reserved_only_at_the_resolved_root() -> anyhow::Result<()> {

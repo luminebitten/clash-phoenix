@@ -3,8 +3,8 @@
 //! and asset metadata avoids hashing large unchanged files. Configuration is committed last.
 
 use super::assets::{
-    destination_key, invalid_asset, resolve_in_generation, runtime_cleanup_retry_delay, validate_core_path,
-    validate_destination,
+    destination_comparison_key, destination_key, invalid_asset, resolve_in_generation, runtime_cleanup_retry_delay,
+    validate_core_path, validate_destination,
 };
 use crate::core::auth::{AuthenticatedOwner, ServiceError};
 use crate::core::manager::CORE_MANAGER;
@@ -123,8 +123,15 @@ pub(super) fn plan_stage(previous: &RuntimeManifest, sources: &[AssetSource], re
             .insert(provider.destination.clone(), provider.url.clone());
     }
 
+    let declared: BTreeSet<_> = plan
+        .manifest
+        .assets
+        .keys()
+        .chain(plan.manifest.remote_providers.keys())
+        .map(|path| destination_comparison_key(path))
+        .collect();
     for recorded in previous.assets.keys().chain(previous.remote_providers.keys()) {
-        if !plan.manifest.assets.contains_key(recorded) && !plan.manifest.remote_providers.contains_key(recorded) {
+        if !declared.contains(&destination_comparison_key(recorded)) {
             plan.hygiene_deletes.push(recorded.clone());
         }
     }
@@ -138,33 +145,34 @@ pub(super) fn plan_stage(previous: &RuntimeManifest, sources: &[AssetSource], re
 /// Validates provider destinations and rejects conflicting URLs or asset ownership.
 pub(super) fn declared_remote_providers(
     declared: &[RemoteProvider],
-    asset_destinations: &BTreeSet<String>,
+    assets: &BTreeMap<String, RuntimeAsset>,
 ) -> Result<Vec<RemoteProvider>, ServiceError> {
-    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    let mut seen: BTreeMap<String, RemoteProvider> = BTreeMap::new();
     for provider in declared {
         let destination = destination_key(&validate_destination(&provider.destination)?)?;
-        if asset_destinations.contains(&destination) {
+        let comparison_key = destination_comparison_key(&destination);
+        if assets.contains_key(&comparison_key) {
             return Err(invalid_asset(format!(
                 "runtime destination {destination:?} is declared both as a copied asset and as a remote provider"
             )));
         }
-        match seen.entry(destination) {
+        match seen.entry(comparison_key) {
             std::collections::btree_map::Entry::Vacant(slot) => {
-                slot.insert(provider.url.clone());
+                slot.insert(RemoteProvider {
+                    destination,
+                    url: provider.url.clone(),
+                });
             }
-            std::collections::btree_map::Entry::Occupied(slot) if slot.get() == &provider.url => {}
+            std::collections::btree_map::Entry::Occupied(slot) if slot.get().url == provider.url => {}
             std::collections::btree_map::Entry::Occupied(slot) => {
                 return Err(invalid_asset(format!(
                     "runtime destination {:?} is declared for two different provider sources",
-                    slot.key()
+                    slot.get().destination
                 )));
             }
         }
     }
-    Ok(seen
-        .into_iter()
-        .map(|(destination, url)| RemoteProvider { destination, url })
-        .collect())
+    Ok(seen.into_values().collect())
 }
 
 /// Stages a live generation or returns a restart fallback.
@@ -432,6 +440,7 @@ static STAGING_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(test)]
 mod tests {
+    use super::super::assets::declared_assets;
     use super::*;
 
     fn identity(source: &str, len: u64, mtime_ns: u128) -> SourceIdentity {
@@ -615,7 +624,7 @@ mod tests {
             remote("rules/ads.yaml", "https://two.example/ads.yaml"),
         ];
 
-        let error = declared_remote_providers(&declared, &BTreeSet::new())
+        let error = declared_remote_providers(&declared, &BTreeMap::new())
             .expect_err("a destination cannot be owned by two sources at once");
 
         assert!(
@@ -634,7 +643,7 @@ mod tests {
         let previous = manifest(&[], &[("rules/ads.yaml", "https://one.example/ads.yaml")]);
 
         let resolved =
-            declared_remote_providers(&declared, &BTreeSet::new()).expect("an identical repeat is not a conflict");
+            declared_remote_providers(&declared, &BTreeMap::new()).expect("an identical repeat is not a conflict");
         let plan = plan_stage(&previous, &[], &resolved);
 
         assert_eq!(resolved.len(), 1, "one destination yields one decision");
@@ -648,12 +657,49 @@ mod tests {
     fn a_destination_claimed_by_both_an_asset_and_a_provider_is_refused() {
         // Conflicting declarations make file ownership ambiguous.
         let declared = [remote("providers/p.yaml", "https://one.example/p.yaml")];
-        let assets = BTreeSet::from(["providers/p.yaml".to_owned()]);
+        let assets = declared_assets(&[asset_source("/app/p.yaml", "providers/p.yaml", 1, 1).asset]).unwrap();
 
         let error = declared_remote_providers(&declared, &assets)
             .expect_err("one destination cannot be both copied and downloaded");
 
         assert!(error.message.contains("copied asset"), "{}", error.message);
+    }
+
+    #[test]
+    fn asset_and_provider_ownership_use_the_same_case_rules() {
+        let assets = [
+            asset_source("/app/a", "Data/p.yaml", 1, 1).asset,
+            asset_source("/app/b", "data/P.yaml", 1, 1).asset,
+        ];
+        let providers = [
+            remote("Data/p.yaml", "https://one.example"),
+            remote("data/P.yaml", "https://two.example"),
+        ];
+        let collides = cfg!(any(windows, target_os = "macos"));
+        assert_eq!(declared_assets(&assets).is_err(), collides);
+        assert_eq!(
+            declared_remote_providers(&providers, &BTreeMap::new()).is_err(),
+            collides
+        );
+        let first = declared_assets(&assets[..1]).unwrap();
+        assert_eq!(declared_remote_providers(&providers[1..], &first).is_err(), collides);
+    }
+
+    #[test]
+    fn geo_aliases_from_the_same_source_survive_manifest_cleanup() {
+        let assets = ["geosite.dat", "GeoSite.dat"].map(|name| asset_source("/app/geosite.dat", name, 10, 42).asset);
+        let validated = declared_assets(&assets).unwrap();
+        let sources: Vec<_> = validated
+            .values()
+            .map(|asset| asset_source(&asset.source, &asset.destination, 10, 42))
+            .collect();
+        let previous = manifest(&[("GeoSite.dat", identity("/app/geosite.dat", 10, 42))], &[]);
+        let plan = plan_stage(&previous, &sources, &[]);
+        assert_eq!(
+            plan.copies.len(),
+            if cfg!(any(windows, target_os = "macos")) { 1 } else { 2 }
+        );
+        assert!(plan.hygiene_deletes.is_empty());
     }
 
     #[test]
