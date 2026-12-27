@@ -327,6 +327,7 @@ pub(super) struct GroupForm {
     folded: Vec<List>,
     /// The nodes of the profile, with their names and types only.
     pub(super) nodes: Vec<Value>,
+    pub(super) names_in_rules: HashSet<String>,
     lines: Vec<Line>,
     lines_scroll: UniformListScrollHandle,
     chosen_count: usize,
@@ -385,6 +386,7 @@ impl GroupForm {
             chosen_only: false,
             folded: vec![List::Builtin],
             nodes: Vec::new(),
+            names_in_rules: HashSet::new(),
             lines: Vec::new(),
             lines_scroll: UniformListScrollHandle::new(),
             chosen_count: 0,
@@ -548,6 +550,14 @@ impl SequenceEditorState {
         if row.section == Section::Original || name == old {
             return Ok(());
         }
+        // Rules live in another file. A name on its way to a new group was never saved, so none depend on it.
+        let saved = self.saved_parts.as_ref().is_some_and(|saved| {
+            let mut own = saved.prepend.iter().chain(&saved.append);
+            own.any(|item| item_name(item) == Some(&old))
+        });
+        if saved && self.group.names_in_rules.contains(&old) {
+            return Err(t!("profiles.modals.groupsEditor.errors.nameInRules").replace("{{name}}", &old));
+        }
         if name.is_empty() {
             return Err(t!("profiles.modals.groupsEditor.errors.nameRequired").to_string());
         }
@@ -697,17 +707,13 @@ impl SequenceEditorState {
             return Err(message);
         }
         let groups = self.kept_groups();
-        let known: HashSet<&str> = groups
-            .iter()
-            .map(|(_, group)| text(group, "name"))
-            .chain(BUILTIN_POLICIES)
-            .chain(self.group.nodes.iter().filter_map(item_name))
-            .collect();
+
         let empty = groups.iter().find(|(row, group)| {
             (row.section != Section::Original || self.group_changed(*row))
                 && !includes_all(group)
                 && names(group, "use").next().is_none()
-                && !names(group, "proxies").any(|name| known.contains(name))
+                // An extension can still add a member that the profile does not know.
+                && names(group, "proxies").next().is_none()
         });
         let Some((row, group)) = empty else {
             return Ok(());

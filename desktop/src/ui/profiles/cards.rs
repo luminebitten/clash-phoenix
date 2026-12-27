@@ -197,7 +197,11 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
 
     menu = menu.separator();
     for (kind, id, label) in [
-        (SequenceKind::Rules, rules, t!("profiles.components.menu.editRules")),
+        (
+            SequenceKind::Rules,
+            rules.clone(),
+            t!("profiles.components.menu.editRules"),
+        ),
         (
             SequenceKind::Proxies,
             proxies.clone(),
@@ -213,6 +217,7 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
             kind,
             profile_uid: uid.clone(),
             companion_uid,
+            rules_uid: rules.clone(),
             groups_uid: groups.clone(),
             proxies_uid: proxies.clone(),
             merge_uid: merge.clone(),

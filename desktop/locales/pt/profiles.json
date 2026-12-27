@@ -176,6 +176,7 @@
       "errors": {
         "nameRequired": "Digite um nome",
         "nameExists": "Este nome já está em uso",
+        "nameInRules": "As regras usam {{name}}, por isso não é possível renomear",
         "membersRequired": "Escolha pelo menos um membro ou inclua todos os nós"
       },
       "fields": {

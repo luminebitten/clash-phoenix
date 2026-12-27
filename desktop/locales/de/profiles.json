@@ -176,6 +176,7 @@
       "errors": {
         "nameRequired": "Namen eingeben",
         "nameExists": "Dieser Name ist bereits vergeben",
+        "nameInRules": "Regeln verwenden {{name}}, daher ist Umbenennen nicht möglich",
         "membersRequired": "Mindestens ein Mitglied wählen oder alle Knoten aufnehmen"
       },
       "fields": {

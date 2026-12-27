@@ -176,6 +176,7 @@
       "errors": {
         "nameRequired": "Nhập tên",
         "nameExists": "Tên này đã được dùng",
+        "nameInRules": "Quy tắc đang dùng {{name}} nên không thể đổi tên",
         "membersRequired": "Chọn ít nhất một thành viên hoặc bao gồm tất cả nút"
       },
       "fields": {

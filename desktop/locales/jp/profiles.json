@@ -176,6 +176,7 @@
       "errors": {
         "nameRequired": "名前を入力してください",
         "nameExists": "この名前はすでに使われています",
+        "nameInRules": "ルールが {{name}} を使っているため、名前を変更できません",
         "membersRequired": "メンバーを1つ以上選ぶか、すべてのノードを含めてください"
       },
       "fields": {
