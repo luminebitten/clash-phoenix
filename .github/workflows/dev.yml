@@ -38,6 +38,11 @@ on:
         required: false
         type: boolean
         default: false
+      run_arch:
+        description: '运行 Arch Linux'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -68,3 +73,9 @@ jobs:
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  arch:
+    if: ${{ inputs.run_arch }}
+    uses: ./.github/workflows/arch-package.yml
+    with:
+      version: deploytest

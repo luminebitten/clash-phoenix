@@ -137,6 +137,12 @@ poll. This uses the `UPDATER_PRIVATE_KEY` secret and the `CVR_UPDATE_PUBKEY` and
 only accept updates signed with it. They cannot reach the feed while the
 repository is private.
 
+Stable releases then publish the `clash-phoenix-bin` AUR package, built on Arch
+Linux for x86_64. This uses the `AUR_PACKAGE` variable and the `AUR_SSH_KEY`
+secret, a private key without a passphrase that is registered with the maintaining
+AUR account. The GitHub release is already public by then, so an Arch failure does
+not hold it back. Run **Publish to the AUR** from the Actions tab to try again.
+
 To build without publishing, run **Development Test** from the Actions tab and
 choose platforms. Its packages are workflow artifacts that expire after three
 days. **Auto Build** replaces the rolling `autobuild` pre-release. In a private

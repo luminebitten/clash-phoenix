@@ -1,0 +1,88 @@
+name: Publish to the AUR
+
+# Builds the latest stable release for Arch Linux, attaches the archive to that
+# release and points the AUR package at it. Release workflows call this after
+# publishing. Run it by hand to retry or to publish an existing release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Must be the latest stable release, which is the default
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: Must be the latest stable release, which is the default
+        required: false
+        type: string
+    secrets:
+      AUR_SSH_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve Release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      # An older tag would downgrade everyone who installed the package.
+      - name: Require the latest stable release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          latest="$(gh release view --json tagName --jq .tagName)"
+          if [[ ! "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "${RELEASE_TAG:-$latest}" != "$latest" ]]; then
+            echo "::error::${RELEASE_TAG:-$latest} is not the latest stable release ($latest)."
+            exit 1
+          fi
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: resolve
+    uses: ./.github/workflows/arch-package.yml
+    with:
+      ref: refs/tags/${{ needs.resolve.outputs.tag }}
+
+  publish:
+    name: Upload and Push
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: arch-package
+          path: packages
+      # GitHub does not offer attestations to private personal repositories.
+      - name: Attest package
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: packages/*.tar.gz
+      # The PKGBUILD downloads this asset, so it has to be public first.
+      - name: Upload release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+        run: gh release upload "$RELEASE_TAG" packages/*.tar.gz --clobber
+      - name: Push to the AUR
+        env:
+          AUR_PACKAGE: ${{ vars.AUR_PACKAGE }}
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: bash scripts/release/publish-aur.sh packages
