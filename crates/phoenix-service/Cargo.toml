@@ -90,27 +90,19 @@ default = []
 [dependencies]
 kode-bridge = { version = "0.6", features = ["server"], optional = true }
 once_cell = { version = "1.21", features = ["parking_lot"], optional = true }
-anyhow = { version = "1.0", optional = true }
+anyhow = { workspace = true, optional = true }
 http = { version = "1.3", optional = true }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = { version = "1.0", optional = true }
-sha2 = "0.11"
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true }
 strum = { version = "0.28" }
 strum_macros = { version = "0.28" }
-tokio = { version = "1.52", features = [
-    "process",
-    "io-util",
-    "rt-multi-thread",
-    "macros",
-    "signal",
-    "fs",
-    "time",
-], optional = true }
-tracing = { version = "0.1", optional = true }
+tokio = { workspace = true, features = ["process", "io-util", "signal", "fs"], optional = true }
+tracing = { workspace = true, optional = true }
 tracing-subscriber = { version = "0.3", optional = true }
 tracing-estuary = { workspace = true, optional = true }
-flexi_logger = { version = "0.32", optional = true }
-log = { version = "0.4.28", optional = true }
+flexi_logger = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
 parking_lot = { workspace = true, optional = true }
 url = { version = "2.5", optional = true }
 
@@ -125,6 +117,7 @@ nix = { version = "0.32", features = ["user"], optional = true }
 platform_lib = { package = "windows-service", version = "0.8", optional = true }
 # ServicePaths resolves ProgramData even with default features.
 windows-registry = { version = "0.6.1", optional = true }
+# Inheriting the desktop feature set would also enable JobObjects and WinSock by default.
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
@@ -154,7 +147,7 @@ kode-bridge = { version = "0.6", default-features = false, features = [
     "server",
     "client",
 ] }
-serde_json = "1.0"
+serde_json = { workspace = true }
 serial_test = "4.0"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
