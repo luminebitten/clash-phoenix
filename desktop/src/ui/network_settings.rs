@@ -28,6 +28,7 @@ use serde_yaml_ng::Mapping;
 use crate::config::{ClashInfo, Config, IClashTemp, IVerge, MixedPort, runtime::IRuntime};
 use crate::core::{
     handle::Handle,
+    proxy_control::SysproxyFailure,
     runstate::{RUN_STATE, RunStateView},
     sysinfo, sysopt,
 };
@@ -454,10 +455,6 @@ impl NetworkSettings {
         if self.switching[index].is_some() {
             return;
         }
-        // Enabling needs a running core; disabling only writes OS state and must stay available.
-        if enable && !tun && !self.snap.core_running() {
-            return kit::error(t!("settings.feedback.errors.sysproxy.coreNotReady"));
-        }
         if enable && tun && !self.system_status(true).capable {
             return kit::error(t!("settings.sections.proxyControl.tooltips.tunUnavailable"));
         }
@@ -480,7 +477,12 @@ impl NetworkSettings {
             move |this, result, cx| {
                 this.switching[index] = None;
                 if let Err(err) = result {
-                    kit::error(err);
+                    let code = err.downcast_ref::<feat::Failure>().and_then(|failure| failure.code);
+                    if code == Some(SysproxyFailure::CoreNotReady.code()) {
+                        kit::error(t!("settings.feedback.errors.sysproxy.coreNotReady"));
+                    } else {
+                        kit::error(err);
+                    }
                 }
                 this.refresh(cx);
             },
