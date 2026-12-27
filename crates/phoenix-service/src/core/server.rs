@@ -248,11 +248,15 @@ async fn rollback_started_owner(owner: &AuthenticatedOwner, handler_deadline: In
         ));
     }
 
-    // Any other failure only left the proxy to clear, whose receipt allows another attempt.
     let desired_result = persist_owner_core_stopped(owner).await;
+    // Only the proxy is left to clear. The active owner holds the receipt that a later attempt needs.
+    if let Err(stop_error) = stop_result {
+        desired_result.with_context(|| format!("{stop_error:#}"))?;
+        return Err(stop_error);
+    }
     let active_result = clear_active_owner().await;
     match (desired_result, active_result) {
-        (Ok(_), Ok(())) => stop_result,
+        (Ok(_), Ok(())) => Ok(()),
         (Err(desired_error), Ok(())) => Err(desired_error),
         (Ok(_), Err(active_error)) => Err(active_error),
         (Err(desired_error), Err(active_error)) => {
