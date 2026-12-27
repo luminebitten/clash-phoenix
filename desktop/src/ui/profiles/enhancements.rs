@@ -689,7 +689,7 @@ impl ProfilesPage {
                 .placeholder(t!("profiles.modals.proxiesEditor.placeholders.linksOrYaml"))
                 .auto_grow(6, 12)
         });
-        let (group, mut subscriptions) = GroupForm::new(window, cx);
+        let (group, mut subscriptions) = GroupForm::new(self.verge.get_valid_clash_core().family(), window, cx);
 
         let sub_filter = cx.subscribe(&search, |this, _, filter: &Filter, cx| {
             if let ActiveView::SequenceEditor(seq) = &mut this.active_view {

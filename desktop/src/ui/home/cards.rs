@@ -988,13 +988,15 @@ impl Home {
                 .disabled(!can_test)
                 .on_click(cx.listener(|view, _, _, cx| view.test_group(cx))),
             )
-            .child(
-                small_icon("node-sort", sort_icon, sort_tip, cx).on_click(cx.listener(|view, _, _, cx| {
-                    view.sort = view.sort.next();
-                    super::SORT.set(&view.sort, cx);
-                    cx.notify();
-                })),
-            )
+            .when(leaf.is_some_and(|level| level.selectable), |row| {
+                row.child(
+                    small_icon("node-sort", sort_icon, sort_tip, cx).on_click(cx.listener(|view, _, _, cx| {
+                        view.sort = view.sort.next();
+                        super::SORT.set(&view.sort, cx);
+                        cx.notify();
+                    })),
+                )
+            })
             .child(open_proxies.on_click(|_, _, _| desktop::navigate(Page::Proxies)))
             .into_any_element();
         let title = title_text(t!("home.components.currentProxy.title"));
@@ -1075,7 +1077,7 @@ impl Home {
             .when(current.is_some() && !direct, |d| {
                 d.child(chip(delay.format_label(timeout), delay_color(delay, timeout, cx), cx).ml(px(8.)))
             });
-        let inline = levels.len() == 1 && !direct && !global;
+        let inline = matches!(levels.as_slice(), [level] if level.selectable) && !global;
         let mut selects = if inline {
             row().w_full().gap(px(8.))
         } else {
@@ -1137,6 +1139,7 @@ impl Home {
                                 .view
                                 .as_ref()
                                 .and_then(|v| super::node::chain(v, &group).pop())
+                                .filter(|level| level.selectable)
                                 .and_then(|level| level.current)
                                 .map(|member| member.name);
                             let summary =
@@ -1190,7 +1193,7 @@ impl Home {
             });
         }
         // Keep deep chains readable even inside narrow cards.
-        let indices: Vec<_> = (0..levels.len()).collect();
+        let indices: Vec<_> = (0..levels.len()).filter(|&index| levels[index].selectable).collect();
         for row_levels in indices.chunks(2) {
             let mut line = row()
                 .gap(px(8.))
@@ -2075,6 +2078,7 @@ mod tests {
             group: "A".into(),
             current: None,
             member_count: 1,
+            selectable: true,
         }];
         assert!(target.matches(1, &levels));
         assert!(!target.matches(2, &levels));

@@ -116,7 +116,8 @@
         "url-test": "Select proxy based on URL test delay",
         "fallback": "Switch to another proxy on error",
         "load-balance": "Distribute proxy based on load balancing",
-        "relay": "Pass through the defined proxy chain"
+        "relay": "Pass through the defined proxy chain",
+        "smart": "Learn which proxy works best for each site"
       },
       "policies": {
         "DIRECT": "Data goes directly outbound (DIRECT)",

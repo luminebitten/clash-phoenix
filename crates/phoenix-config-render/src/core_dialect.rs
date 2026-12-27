@@ -1,8 +1,14 @@
 //! Settings and profiles are written for Mihomo. Other cores refuse some of them, or read them
 //! differently, so the finished configuration is fitted to the core that will run it.
 
-use crate::{is_set, take_mapping};
+use crate::{BUILTIN_POLICIES, is_set, seq::proxy_name, take_mapping};
+use fancy_regex::{Regex, RegexBuilder};
+use phoenix_logging::{Type, logging};
 use serde_yaml_ng::{Mapping, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreDialect {
@@ -16,12 +22,24 @@ const IPV6_MIN_MTU: u64 = 1280;
 /// What Mihomo and Clash Rust give their TUN device when IPv6 is on.
 const TUN_ADDRESS6: &str = "fdfe:dcba:9876::1/126";
 
+/// What Mihomo tests the members of a group with unless the group says otherwise.
+const TEST_URL: &str = "https://www.gstatic.com/generate_204";
+const TEST_INTERVAL: u64 = 300;
+/// A subscription can bring a pattern that takes very long. Usual ones need up to 1000 steps for a name of 200 characters.
+const MATCH_STEPS: usize = 10_000;
+/// The same for all filters of a profile together. 2000 nodes in 100 groups take about a quarter of a second.
+const MATCH_TIME: Duration = Duration::from_secs(3);
+
 /// Keeps what a setting is for where `core` offers another way to it, and leaves the setting out
 /// where it does not.
 pub fn adapt_to_core(config: &mut Mapping, core: CoreDialect) {
     raise_tun_mtu(config, core);
+    if core != CoreDialect::ClashRs {
+        use_url_test(config, core);
+    }
     if core != CoreDialect::Mihomo {
         use_http2_transport(config);
+        expand_group_members(config, core);
     }
     match core {
         CoreDialect::Mihomo => {}
@@ -32,6 +50,202 @@ pub fn adapt_to_core(config: &mut Mapping, core: CoreDialect) {
 
 fn flag(map: &Mapping, key: &str, default: bool) -> bool {
     map.get(key).and_then(Value::as_bool).unwrap_or(default)
+}
+
+fn use_url_test(config: &mut Mapping, core: CoreDialect) {
+    for group in entries(config, "proxy-groups") {
+        if group.get("type").and_then(Value::as_str) != Some("smart") {
+            continue;
+        }
+        group.insert("type".into(), "url-test".into());
+        for key in ["max-retries", "site-stickiness", "bandwidth-weight"] {
+            group.remove(key);
+        }
+        if group.remove("udp") == Some(Value::Bool(false)) && core == CoreDialect::Mihomo {
+            group.insert("disable-udp".into(), true.into());
+        }
+    }
+}
+
+/// Mihomo compares exclude-type with the adapter's display name, ignoring case.
+fn adapter_type(kind: &str) -> &str {
+    match kind {
+        "ss" => "Shadowsocks",
+        "ssr" => "ShadowsocksR",
+        "gost-relay" => "GostRelay",
+        "select" => "Selector",
+        "url-test" => "URLTest",
+        "load-balance" => "LoadBalance",
+        "REJECT-DROP" => "RejectDrop",
+        "PASS-RULE" => "PassRule",
+        other => other,
+    }
+}
+
+/// Reads and applies the filters of groups until the time is up. After that, they leave no node out.
+struct Matcher {
+    until: Instant,
+}
+
+impl Matcher {
+    fn expired(&self) -> bool {
+        Instant::now() >= self.until
+    }
+
+    fn patterns(&self, group: &Mapping, key: &str) -> Vec<Regex> {
+        group
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|patterns| !patterns.is_empty())
+            .into_iter()
+            .flat_map(|patterns| patterns.split('`'))
+            .take_while(|_| !self.expired())
+            .filter_map(|pattern| RegexBuilder::new(pattern).backtrack_limit(MATCH_STEPS).build().ok())
+            .collect()
+    }
+
+    fn matches(&self, pattern: &Regex, name: &str) -> bool {
+        !self.expired() && pattern.is_match(name).unwrap_or(false)
+    }
+}
+
+/// Lists the nodes of the profile that Mihomo would put into each group. Clash Rust knows neither
+/// `include-all` nor filters, and Meow applies both to the nodes of providers only.
+fn expand_group_members(config: &mut Mapping, core: CoreDialect) {
+    let Some(Value::Sequence(groups)) = config.get_mut("proxy-groups") else {
+        return;
+    };
+    let mut groups = std::mem::take(groups);
+    let nodes = config
+        .get("proxies")
+        .and_then(Value::as_sequence)
+        .map_or(&[][..], Vec::as_slice);
+    let mut names: Vec<_> = nodes.iter().filter_map(proxy_name).collect();
+    names.sort_unstable();
+    let mut providers: Vec<_> = config
+        .get("proxy-providers")
+        .and_then(Value::as_mapping)
+        .into_iter()
+        .flat_map(Mapping::keys)
+        .filter_map(Value::as_str)
+        .collect();
+    providers.sort_unstable();
+    let mut types = HashMap::new();
+    if groups.iter().any(|group| group.get("exclude-type").is_some()) {
+        for &name in BUILTIN_POLICIES {
+            types.insert(name.to_owned(), adapter_type(name).to_owned());
+        }
+        for item in nodes.iter().chain(&groups) {
+            if let (Some(name), Some(kind)) = (proxy_name(item), item.get("type").and_then(Value::as_str)) {
+                types.insert(name.to_owned(), adapter_type(kind).to_owned());
+            }
+        }
+    }
+    let matcher = Matcher {
+        until: Instant::now() + MATCH_TIME,
+    };
+    for group in groups.iter_mut().filter_map(Value::as_mapping_mut) {
+        expand_group(group, &names, &providers, &types, &matcher, core);
+    }
+    if matcher.expired() {
+        logging!(
+            warn,
+            Type::Config,
+            "the group filters of the profile took too long; some groups have all nodes"
+        );
+    }
+    config.insert("proxy-groups".into(), groups.into());
+}
+
+fn expand_group(
+    group: &mut Mapping,
+    names: &[&str],
+    providers: &[&str],
+    types: &HashMap<String, String>,
+    matcher: &Matcher,
+    core: CoreDialect,
+) {
+    let all = group.remove("include-all") == Some(Value::Bool(true));
+    let all_nodes = group.remove("include-all-proxies") == Some(Value::Bool(true)) || all;
+    let all_providers = group.remove("include-all-providers") == Some(Value::Bool(true)) || all;
+    if all_providers && providers.is_empty() {
+        group.remove("use");
+    } else if all_providers {
+        group.insert(
+            "use".into(),
+            Value::Sequence(providers.iter().copied().map(Value::from).collect()),
+        );
+    }
+    let with_providers = group.get("use").is_some_and(is_set);
+    let filters = matcher.patterns(group, "filter");
+    let excluded = matcher.patterns(group, "exclude-filter");
+    let exclude_type = group.get("exclude-type").cloned().unwrap_or_default();
+    let exclude_type = exclude_type.as_str().unwrap_or_default();
+    if core == CoreDialect::ClashRs {
+        for key in ["filter", "exclude-filter", "exclude-type"] {
+            group.remove(key);
+        }
+    }
+    if !all_nodes && !all_providers && filters.is_empty() && excluded.is_empty() && exclude_type.is_empty() {
+        return;
+    }
+    let fallback = group.remove("empty-fallback").unwrap_or_default();
+    let mut members = match group.get("proxies") {
+        Some(Value::Sequence(proxies)) => {
+            let Some(names) = proxies.iter().map(Value::as_str).collect::<Option<Vec<_>>>() else {
+                return;
+            };
+            names
+        }
+        None | Some(Value::Null) => Vec::new(),
+        _ => return,
+    };
+    // Explicit members bypass the positive filter.
+    if all_nodes {
+        let explicit = members.len();
+        members.extend(
+            names
+                .iter()
+                .filter(|name| filters.iter().any(|re| matcher.matches(re, name))),
+        );
+        // An empty group would connect directly.
+        if filters.is_empty() || matcher.expired() {
+            members.truncate(explicit);
+            members.extend_from_slice(names);
+        }
+    }
+    // With another provider, Mihomo orders by the first matching pattern and keeps each name once.
+    if with_providers && filters.len() > 1 {
+        let mut seen = HashSet::new();
+        members.retain(|&name| seen.insert(name));
+        members.sort_by_cached_key(|name| {
+            filters
+                .iter()
+                .position(|re| matcher.matches(re, name))
+                .unwrap_or(usize::MAX)
+        });
+    }
+    members.retain(|&name| {
+        !excluded.iter().any(|re| matcher.matches(re, name))
+            && !types
+                .get(name)
+                .is_some_and(|kind| exclude_type.split('|').any(|t| t.eq_ignore_ascii_case(kind)))
+    });
+    if members.is_empty() && !with_providers {
+        // Mihomo falls back to COMPATIBLE, a direct connection that Clash Rust only knows as DIRECT.
+        members.push(match fallback.as_str() {
+            None | Some("" | "COMPATIBLE") => "DIRECT",
+            Some(name) => name,
+        });
+    }
+    if members.is_empty() {
+        group.remove("proxies");
+    } else {
+        group.insert(
+            "proxies".into(),
+            Value::Sequence(members.into_iter().map(Value::from).collect()),
+        );
+    }
 }
 
 /// Below the minimum, Mihomo runs on without the TUN, Clash Rust exits, and Meow refuses the
@@ -45,9 +259,9 @@ fn raise_tun_mtu(config: &mut Mapping, core: CoreDialect) {
     }
 }
 
-fn proxies(config: &mut Mapping) -> impl Iterator<Item = &mut Mapping> {
+fn entries<'a>(config: &'a mut Mapping, list: &str) -> impl Iterator<Item = &'a mut Mapping> {
     config
-        .get_mut("proxies")
+        .get_mut(list)
         .and_then(Value::as_sequence_mut)
         .into_iter()
         .flatten()
@@ -57,7 +271,7 @@ fn proxies(config: &mut Mapping) -> impl Iterator<Item = &mut Mapping> {
 /// Only Mihomo knows the HTTP/1.1 transport. Clash Rust lets such a node fail every connection, and
 /// Meow refuses the profile. Behind TLS, sing-box servers accept the same transport as HTTP/2.
 fn use_http2_transport(config: &mut Mapping) {
-    for proxy in proxies(config) {
+    for proxy in entries(config, "proxies") {
         let is = |key: &str, value: &str| proxy.get(key).and_then(Value::as_str) == Some(value);
         if !is("type", "vless") || !is("network", "http") || !flag(proxy, "tls", false) {
             continue;
@@ -81,6 +295,21 @@ fn use_http2_transport(config: &mut Mapping) {
 }
 
 fn adapt_to_clash_rs(config: &mut Mapping) {
+    // The other group types may go without these.
+    for group in entries(config, "proxy-groups") {
+        if !matches!(
+            group.get("type").and_then(Value::as_str),
+            Some("url-test" | "fallback" | "load-balance")
+        ) {
+            continue;
+        }
+        if !group.get("url").is_some_and(is_set) {
+            group.insert("url".into(), TEST_URL.into());
+        }
+        if !group.contains_key("interval") {
+            group.insert("interval".into(), TEST_INTERVAL.into());
+        }
+    }
     // An address alone means UDP only there, and an empty one is refused. Mihomo answers DNS queries over TCP on it
     // as well, and takes an empty one for none.
     if let Some(dns) = config.get_mut("dns").and_then(Value::as_mapping_mut)
@@ -120,7 +349,7 @@ fn adapt_to_meow(config: &mut Mapping) {
     config.insert("traffic-ledger".into(), ledger.into());
 
     // Mihomo also reads numbers written as text. Meow refuses the profile for one in these options.
-    for proxy in proxies(config) {
+    for proxy in entries(config, "proxies") {
         let options = proxy.get_mut("smux").and_then(Value::as_mapping_mut);
         for value in options.into_iter().flat_map(Mapping::values_mut) {
             if let Some(number) = value.as_str().and_then(|text| text.parse::<u64>().ok()) {
@@ -197,7 +426,7 @@ fn connect_directly(config: &mut Mapping, networks: &[Value]) {
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "tests assert by panicking")]
 mod tests {
-    use super::{CoreDialect, Mapping, Value, adapt_to_core};
+    use super::{CoreDialect, HashMap, Instant, Mapping, Matcher, Value, adapt_to_core, expand_group};
 
     fn adapted(yaml: &str, core: CoreDialect) -> Mapping {
         let mut config = mapping(yaml);
@@ -214,6 +443,139 @@ mod tests {
         let config = "{ipv6: true, tun: {enable: true, mtu: 1280, auto-redirect: true, dns-mode: hijack, \
                       dns-hijack: [], route-exclude-address: [192.168.0.0/16]}}";
         assert_eq!(adapted(config, CoreDialect::Mihomo), mapping(config));
+    }
+
+    #[test]
+    fn only_clash_rust_runs_a_smart_group() {
+        let shared = "name: Auto, proxies: [A], use: [sub], url: 'https://a.test', interval: 60, lazy: false, icon: x, hidden: true";
+        let config = format!(
+            "proxy-groups: [{{type: smart, {shared}, udp: false, max-retries: 2, site-stickiness: 0.7, bandwidth-weight: 0.2}}]"
+        );
+        assert_eq!(adapted(&config, CoreDialect::ClashRs), mapping(&config));
+        for (core, udp) in [(CoreDialect::Mihomo, ", disable-udp: true"), (CoreDialect::Meow, "")] {
+            assert_eq!(
+                adapted(&config, core)["proxy-groups"],
+                mapping(&format!("g: [{{type: url-test, {shared}{udp}}}]"))["g"]
+            );
+        }
+    }
+
+    #[test]
+    fn clash_rust_gets_explicit_members_then_the_matches_by_name() {
+        let config = adapted(
+            "
+proxies: [{name: Z, type: ss}, {name: traffic, type: socks5}, {name: A, type: socks5}, {name: B, type: ss}]
+proxy-groups:
+- {name: Other, type: select, proxies: [DIRECT]}
+- {name: Auto, type: smart, proxies: [Other, DIRECT, A], include-all-proxies: true, filter: 'Z`^(?!.*traffic).*$'}
+- {name: Pick, type: select, proxies: [Other, DIRECT, B], include-all-proxies: true, exclude-filter: 'A`traffic', exclude-type: 'sHadoWsocks|Selector'}
+",
+            CoreDialect::ClashRs,
+        );
+        assert_eq!(
+            config["proxy-groups"],
+            mapping(
+                "
+g:
+- {name: Other, type: select, proxies: [DIRECT]}
+- {name: Auto, type: smart, proxies: [Other, DIRECT, A, A, B, Z]}
+- {name: Pick, type: select, proxies: [DIRECT]}
+"
+            )["g"]
+        );
+    }
+
+    #[test]
+    fn clash_rust_gets_sorted_providers_and_the_first_match_of_each_local_name() {
+        let config = adapted(
+            "
+proxies: [{name: A}, {name: Z}]
+proxy-providers: {second: {}, first: {}}
+proxy-groups:
+- {type: smart, proxies: [DIRECT, A], use: [second], include-all: true, filter: 'Z`A'}
+- {type: select, include-all-providers: true, filter: missing}
+",
+            CoreDialect::ClashRs,
+        );
+        assert_eq!(
+            config["proxy-groups"],
+            mapping(
+                "
+g:
+- {type: smart, proxies: [Z, A, DIRECT], use: [first, second]}
+- {type: select, use: [first, second]}
+"
+            )["g"]
+        );
+    }
+
+    #[test]
+    fn filters_that_take_too_long_leave_no_node_out() {
+        let mut group = mapping("{type: select, proxies: [B], include-all: true, filter: A, exclude-filter: B}");
+        let late = Matcher { until: Instant::now() };
+        expand_group(
+            &mut group,
+            &["A", "B"],
+            &[],
+            &HashMap::new(),
+            &late,
+            CoreDialect::ClashRs,
+        );
+        assert_eq!(group, mapping("{type: select, proxies: [B, A, B]}"));
+    }
+
+    #[test]
+    fn clash_rust_gets_the_test_settings_that_a_group_leaves_to_mihomo() {
+        let config = adapted(
+            "proxy-groups: [{type: url-test}, {type: fallback, url: 'http://a.test', interval: 60}, {type: select}, {type: smart}]",
+            CoreDialect::ClashRs,
+        );
+        assert_eq!(
+            config["proxy-groups"],
+            mapping(
+                "g: [{type: url-test, url: 'https://www.gstatic.com/generate_204', interval: 300}, \
+                 {type: fallback, url: 'http://a.test', interval: 60}, {type: select}, {type: smart}]"
+            )["g"]
+        );
+    }
+
+    #[test]
+    fn meow_gets_the_nodes_of_the_profile_and_filters_those_of_providers_itself() {
+        let config = adapted(
+            "
+proxies: [{name: hk}, {name: us}]
+proxy-providers: {sub: {}}
+proxy-groups:
+- {type: select, include-all: true, filter: hk, exclude-type: Http}
+- {type: url-test, include-all-proxies: true}
+",
+            CoreDialect::Meow,
+        );
+        assert_eq!(
+            config["proxy-groups"],
+            mapping(
+                "
+g:
+- {type: select, proxies: [hk], use: [sub], filter: hk, exclude-type: Http}
+- {type: url-test, proxies: [hk, us]}
+"
+            )["g"]
+        );
+    }
+
+    #[test]
+    fn clash_rust_keeps_a_working_group_when_filters_are_invalid_or_match_nothing() {
+        for (fields, member) in [
+            ("include-all: true, filter: missing", "DIRECT"),
+            ("proxies: [A], exclude-filter: A, empty-fallback: REJECT", "REJECT"),
+            ("include-all-proxies: true, filter: '[', exclude-filter: '('", "A"),
+        ] {
+            let config = format!("proxies: [{{name: A}}]\nproxy-groups: [{{type: smart, {fields}}}]");
+            assert_eq!(
+                adapted(&config, CoreDialect::ClashRs)["proxy-groups"],
+                mapping(&format!("g: [{{type: smart, proxies: [{member}]}}]"))["g"]
+            );
+        }
     }
 
     #[test]

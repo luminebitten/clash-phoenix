@@ -103,7 +103,7 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
             proxy_groups.iter().position(|group| {
                 matches!(
                     group.get("type").and_then(Value::as_str),
-                    Some("url-test" | "fallback" | "load-balance")
+                    Some("url-test" | "fallback" | "load-balance" | "smart")
                 )
             })
         });

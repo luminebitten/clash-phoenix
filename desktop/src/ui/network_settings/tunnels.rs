@@ -1,5 +1,6 @@
 use gpui::{Context, Div, ParentElement as _, SharedString, Styled as _, Window, div, prelude::FluentBuilder as _, px};
 use gpui_component::{Disableable as _, button::ButtonVariants as _};
+use phoenix_mihomo::proxy_view::ProxyViewV1;
 use serde_yaml_ng::Mapping;
 
 use super::form::{Editable, Follow, SaveForm, SaveState, SectionForm, TextInput, follow};
@@ -54,7 +55,16 @@ impl NewTunnel {
         proxy: None,
     };
 
-    fn entry(&self) -> Result<TunnelEntry, SharedString> {
+    fn smart_group(&self, view: Option<&ProxyViewV1>) -> Option<&str> {
+        let name = self.group.as_deref()?;
+        view?
+            .groups
+            .iter()
+            .any(|group| group.name == name && group.proxy_type == "Smart")
+            .then_some(name)
+    }
+
+    fn entry(&self, view: Option<&ProxyViewV1>) -> Result<TunnelEntry, SharedString> {
         if [&self.local_addr, &self.local_port, &self.target_addr, &self.target_port]
             .into_iter()
             .any(String::is_empty)
@@ -73,7 +83,7 @@ impl NewTunnel {
             network: self.network.yaml_names(),
             address: format_host_port(&local_host, local_port),
             target: format_host_port(&target_host, target_port),
-            proxy: self.proxy.clone(),
+            proxy: self.smart_group(view).or(self.proxy.as_deref()).map(str::to_owned),
         })
     }
 }
@@ -107,9 +117,13 @@ impl State {
     /// A group or member that left the proxy view reads as the default route.
     pub(super) fn reconcile_groups(&mut self, snap: &Snapshot) {
         let groups = snap.proxy_view.as_ref().map_or(&[][..], |view| &view.groups);
-        let NewTunnel { group, proxy, .. } = self.entry.value().clone();
+        let entry = self.entry.value();
+        let NewTunnel { group, proxy, .. } = entry.clone();
         let group = group.filter(|name| groups.iter().any(|group| group.name.as_str() == name));
         let proxy = proxy.filter(|proxy| {
+            if entry.smart_group(snap.proxy_view.as_deref()).is_some() {
+                return false;
+            }
             let view = snap.proxy_view.as_ref().zip(group.as_ref());
             view.is_some_and(|(view, group)| {
                 resolve_tunnel_group_members(view, group)
@@ -253,7 +267,10 @@ impl NetworkSettings {
             },
             cx,
         );
-        let members = view.zip(tunnel.group.as_ref()).map(|(view, group)| {
+        let members = view.zip(tunnel.group.as_ref()).and_then(|(view, group)| {
+            if tunnel.smart_group(Some(view)).is_some() {
+                return None;
+            }
             let members = resolve_tunnel_group_members(view, group)
                 .into_iter()
                 .map(|(name, usable)| {
@@ -271,12 +288,12 @@ impl NetworkSettings {
                 },
                 cx,
             );
-            field_block(
+            Some(field_block(
                 t!("settings.sections.clash.form.fields.tunnels.proxyNode"),
                 optional.clone(),
                 members,
                 cx,
-            )
+            ))
         });
         let add = kit::button(
             "tunnel-add",
@@ -315,7 +332,7 @@ impl NetworkSettings {
         if state.adding.busy() || state.form.busy() {
             return;
         }
-        let entry = match state.entry.value().entry() {
+        let entry = match state.entry.value().entry(self.snap.proxy_view.as_deref()) {
             Ok(entry) => entry,
             Err(error) => return kit::error(error),
         };
@@ -372,7 +389,7 @@ mod tests {
             target_port: "53".into(),
             ..NewTunnel::EMPTY
         };
-        let entry = entry.entry()?;
+        let entry = entry.entry(None)?;
         form.edit(|list| list.entries.push(entry));
         assert!(form.tunnel_save_state(true).dirty);
         assert!(form.tunnel_save_state(true).busy);

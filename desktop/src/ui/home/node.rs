@@ -14,13 +14,14 @@ pub(super) struct Level {
     pub group: String,
     pub current: Option<MemberEntry>,
     pub member_count: usize,
+    pub selectable: bool,
 }
 
-fn selectable(group: &ProxyGroupView) -> bool {
-    !group.hidden.unwrap_or(false) && pm::is_selectable_group_type(group.proxy_type.as_str())
+fn visible_entry(group: &ProxyGroupView) -> bool {
+    !group.hidden.unwrap_or(false) && (pm::is_selectable_group_type(&group.proxy_type) || group.proxy_type == "Smart")
 }
 
-/// Groups that rules route to, or every selectable group when no rule names one.
+/// Groups that rules route to, or every visible entry when no rule names one.
 pub(super) fn entries(view: &ProxyViewV1, rules: &crate::ui::rules::RuleBook) -> Vec<Entry> {
     let counts = &rules.counts;
     let match_target = rules.default.as_deref();
@@ -29,7 +30,7 @@ pub(super) fn entries(view: &ProxyViewV1, rules: &crate::ui::rules::RuleBook) ->
         .groups
         .iter()
         .chain(view.global.iter())
-        .filter(|g| selectable(g))
+        .filter(|g| visible_entry(g))
         .filter_map(|g| {
             counts.get(g.name.as_str()).map(|&rule_count| Entry {
                 group: g.name.to_string(),
@@ -43,7 +44,7 @@ pub(super) fn entries(view: &ProxyViewV1, rules: &crate::ui::rules::RuleBook) ->
     }
     view.groups
         .iter()
-        .filter(|g| selectable(g))
+        .filter(|g| visible_entry(g))
         .map(|g| Entry {
             group: g.name.to_string(),
             rule_count: 0,
@@ -72,8 +73,12 @@ pub(super) fn chain(view: &ProxyViewV1, entry: &str) -> Vec<Level> {
         if levels.iter().any(|level| level.group == group.name.as_str()) {
             break;
         }
-        let current = pm::current_member(view, group);
-        // A load-balance member has no single active node, so the chain ends on it.
+        // A rule can target Smart directly. The group itself is the endpoint in that case.
+        let current = if group.proxy_type == "Smart" {
+            Some(pm::group_entry(group))
+        } else {
+            pm::current_member(view, group)
+        };
         next = current
             .as_ref()
             .filter(|m| m.is_group() && pm::is_selectable_group_type(&m.proxy_type))
@@ -82,6 +87,7 @@ pub(super) fn chain(view: &ProxyViewV1, entry: &str) -> Vec<Level> {
             group: group.name.to_string(),
             current,
             member_count: group.members.len(),
+            selectable: pm::is_selectable_group_type(&group.proxy_type),
         });
     }
     levels
@@ -96,6 +102,7 @@ pub(super) fn direct(view: &ProxyViewV1) -> Vec<Level> {
         group: "DIRECT".into(),
         current: Some(entry),
         member_count: 0,
+        selectable: false,
     }]
 }
 
@@ -109,6 +116,36 @@ mod tests {
             rule_count,
             is_default,
         }
+    }
+
+    #[test]
+    fn smart_is_a_route_and_a_selector_target_but_has_no_picker() -> anyhow::Result<()> {
+        let view = phoenix_mihomo::proxy_view::ProxyViewInput {
+            runtime_group_order: vec!["Pick".into(), "Auto".into()],
+            group_scopes: Default::default(),
+            proxies: serde_json::from_str(
+                r#"{"proxies":{
+                    "Pick":{"type":"Selector","all":["Auto"],"now":"Auto"},
+                    "Auto":{"type":"Smart","all":["A"]},
+                    "A":{"type":"Trojan"}
+                }}"#,
+            )?,
+            providers: None,
+        }
+        .into_view();
+        let mut rules = crate::ui::rules::RuleBook::default();
+        rules.counts.insert("Auto".into(), 1);
+        let routed = entries(&view, &rules);
+        assert_eq!(routed.len(), 1);
+        assert_eq!(routed[0].group, "Auto");
+        for (entry, selectable) in [("Auto", false), ("Pick", true)] {
+            let levels = chain(&view, entry);
+            assert_eq!(levels.len(), 1);
+            let level = &levels[0];
+            assert_eq!(level.selectable, selectable);
+            assert_eq!(level.current.as_ref().map(|m| m.name.as_str()), Some("Auto"));
+        }
+        Ok(())
     }
 
     #[test]

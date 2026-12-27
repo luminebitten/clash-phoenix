@@ -540,6 +540,10 @@ impl Home {
         }
         let (_, _, levels) = self.selection();
         let Some(level) = levels.last() else { return };
+        if !level.selectable {
+            // Clash Rust tests the Smart group and its members together and returns the group's delay.
+            return self.test_current(cx);
+        }
         let targets = self
             .members(&level.group)
             .iter()

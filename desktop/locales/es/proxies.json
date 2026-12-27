@@ -116,7 +116,8 @@
         "url-test": "Seleccionar proxy según la prueba de latencia de la URL",
         "fallback": "Cambiar a otro proxy cuando no esté disponible",
         "load-balance": "Asignar proxy según el equilibrio de carga",
-        "relay": "Transferir según la cadena de proxy definida"
+        "relay": "Transferir según la cadena de proxy definida",
+        "smart": "Aprender qué proxy funciona mejor con cada sitio"
       },
       "policies": {
         "DIRECT": "Conexión directa",

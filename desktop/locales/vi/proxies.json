@@ -116,7 +116,8 @@
         "url-test": "Chọn proxy theo độ trễ kiểm tra URL",
         "fallback": "Chuyển sang proxy khác khi gặp lỗi",
         "load-balance": "Phân phối proxy theo cân bằng tải",
-        "relay": "Đi qua chuỗi proxy đã định nghĩa"
+        "relay": "Đi qua chuỗi proxy đã định nghĩa",
+        "smart": "Học xem proxy nào hoạt động tốt nhất cho từng trang web"
       },
       "policies": {
         "DIRECT": "Dữ liệu đi ra trực tiếp (DIRECT)",

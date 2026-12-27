@@ -18,9 +18,11 @@ use serde_yaml_ng::{Mapping, Value};
 use super::super::dialogs;
 use super::super::format::invalid_number;
 use super::{ActiveView, ProfilesPage, SequenceEditorState, item_name, labeled_block, policy_label};
+use crate::config::CoreFamily;
 use crate::ui::kit;
 
-const STRATEGIES: [&str; 5] = ["select", "url-test", "fallback", "load-balance", "relay"];
+const STRATEGIES: [&str; 6] = ["select", "url-test", "fallback", "load-balance", "relay", "smart"];
+
 const EXCLUDE_TYPES: [&str; 28] = [
     "Direct",
     "Reject",
@@ -177,7 +179,14 @@ const LAZY: &str = "lazy";
 /// The first toggles add members on their own.
 const INCLUDE_TOGGLES: usize = 3;
 
+fn strategies_for(family: CoreFamily) -> impl Iterator<Item = &'static str> {
+    STRATEGIES
+        .into_iter()
+        .filter(move |&strategy| strategy != "smart" || family == CoreFamily::ClashRs)
+}
+
 pub(super) struct GroupForm {
+    family: CoreFamily,
     strategy: &'static str,
     /// One input per entry in `FIELDS`.
     inputs: Vec<Entity<InputState>>,
@@ -193,7 +202,11 @@ pub(super) struct GroupForm {
 }
 
 impl GroupForm {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<ProfilesPage>) -> (Self, Vec<Subscription>) {
+    pub(super) fn new(
+        family: CoreFamily,
+        window: &mut Window,
+        cx: &mut Context<ProfilesPage>,
+    ) -> (Self, Vec<Subscription>) {
         let inputs: Vec<_> = FIELDS
             .iter()
             .map(|field| {
@@ -226,6 +239,7 @@ impl GroupForm {
             }),
         ];
         let form = Self {
+            family,
             strategy: STRATEGIES[0],
             inputs,
             toggles: TOGGLES.map(|(yaml, ..)| yaml == LAZY),
@@ -276,8 +290,10 @@ impl GroupForm {
             group.insert("exclude-type".into(), self.exclude_types.join("|").into());
         }
         for ((yaml, ..), enabled) in TOGGLES.into_iter().zip(self.toggles) {
-            // The core treats a missing `lazy` as enabled, so turning it off has to be written.
-            if enabled || yaml == LAZY {
+            if self.strategy == "smart" && yaml == "disable-udp" && enabled {
+                group.insert("udp".into(), false.into());
+            } else if enabled || yaml == LAZY {
+                // The core treats a missing `lazy` as enabled, so turning it off has to be written.
                 group.insert(yaml.into(), enabled.into());
             }
         }
@@ -294,6 +310,16 @@ fn toggle_name<T: PartialEq>(names: &mut Vec<T>, name: T) {
 }
 
 impl ProfilesPage {
+    pub(in crate::ui::profiles) fn sync_group_core(&mut self) {
+        if let ActiveView::SequenceEditor(seq) = &mut self.active_view {
+            let form = &mut seq.group;
+            form.family = self.verge.get_valid_clash_core().family();
+            if !strategies_for(form.family).any(|strategy| strategy == form.strategy) {
+                form.strategy = "url-test";
+            }
+        }
+    }
+
     fn edit_group_form(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut GroupForm)) {
         if let ActiveView::SequenceEditor(seq) = &mut self.active_view {
             edit(&mut seq.group);
@@ -490,7 +516,7 @@ fn advanced_fields(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -> Div
 pub(super) fn render_groups_builder(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -> Div {
     let form = &seq.group;
     let mut strategies = div().flex().flex_wrap().gap_1p5();
-    for strategy in STRATEGIES {
+    for strategy in strategies_for(form.family) {
         strategies = strategies.child(
             Button::new(SharedString::from(format!("group-strat-{strategy}")))
                 .xsmall()
@@ -600,5 +626,22 @@ impl SequenceEditorState {
                     .filter(|item| item_name(item).is_none_or(|name| !self.delete_set.contains(name))),
             )
             .any(|item| item_name(item) == Some(name))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strategies_for;
+    use crate::config::ClashCore;
+
+    #[test]
+    fn smart_is_available_only_on_clash_rust() {
+        for core in ClashCore::ALL {
+            assert_eq!(
+                strategies_for(core.family()).any(|strategy| strategy == "smart"),
+                matches!(core, ClashCore::ClashRs | ClashCore::ClashRsAlpha),
+                "{core:?}"
+            );
+        }
     }
 }

@@ -52,6 +52,7 @@
 <summary><strong> ✨ 新增功能 </strong></summary>
 
 - 新增内核选择：在「Clash 内核」中下载并切换 Clash Rust、Meow 或各内核的 Alpha 版本，切换前先检查当前配置
+- 新增 Smart 代理组：选中 Clash Rust 时可在「编辑代理组」中创建，使用其他内核时自动选择延迟最低的节点
 - 新增与 Clash Verge 同时运行：两个应用互不影响，代理端口相同时会提示
 - 新增提示：内核已经运行，但虚拟网卡没有启动
 
@@ -99,6 +100,7 @@
 <summary><strong> ✨ New Features </strong></summary>
 
 - Added a choice of cores: download Clash Rust, Meow, or the alpha build of any core under Clash Core and switch between them; your profile is checked first
+- Added Smart proxy groups: create them under Edit Proxy Groups while Clash Rust is selected; on other cores they use the node with the lowest delay
 - Added support for running beside Clash Verge without affecting it, with a warning when both use the same proxy port
 - Added a notice when the core is running but TUN did not start
 
