@@ -396,9 +396,9 @@ pub(super) fn declared_assets(declared: &[RuntimeAsset]) -> Result<BTreeMap<Stri
         let destination = destination_key(&validate_destination(&asset.destination)?)?;
         let key = destination_comparison_key(&destination);
         if let Some(previous) = assets.get(&key) {
-            // The desktop lists both geosite.dat and GeoSite.dat when they resolve to one source.
-            if previous.source == asset.source
-                && previous.destination != destination
+            // The desktop lists geosite.dat and GeoSite.dat if both open a file. On a case-sensitive volume those
+            // are two, and the core reads either.
+            if previous.destination != destination
                 && super::staging::CORE_UPDATED_ASSETS.contains(&previous.destination.as_str())
                 && super::staging::CORE_UPDATED_ASSETS.contains(&destination.as_str())
             {

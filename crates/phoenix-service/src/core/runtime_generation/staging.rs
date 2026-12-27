@@ -686,7 +686,11 @@ mod tests {
     }
 
     #[test]
-    fn geo_aliases_from_the_same_source_survive_manifest_cleanup() {
+    fn geo_aliases_are_accepted_and_survive_manifest_cleanup() {
+        let two_files =
+            ["geosite.dat", "GeoSite.dat"].map(|name| asset_source(&format!("/app/{name}"), name, 1, 1).asset);
+        assert!(declared_assets(&two_files).is_ok());
+
         let assets = ["geosite.dat", "GeoSite.dat"].map(|name| asset_source("/app/geosite.dat", name, 10, 42).asset);
         let validated = declared_assets(&assets).unwrap();
         let sources: Vec<_> = validated
