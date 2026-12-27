@@ -11,15 +11,22 @@ pub(super) const CLEARANCE: f32 = if cfg!(windows) { 56. } else { 0. };
 const BUTTON: f32 = 38.;
 const EDGE: f32 = 8.;
 
-/// Marks an area without controls of its own as part of the title bar.
+/// The top of the window, which moves it like a title bar. Goes below everything else, so controls
+/// that reach into it must occlude it to receive the mouse.
+///
+/// It belongs to the window's root view: GPUI forgets the control areas of a cached view whenever it
+/// reuses that view.
 #[cfg(windows)]
-pub(super) fn drag<E: gpui::InteractiveElement>(area: E) -> E {
-    area.window_control_area(gpui::WindowControlArea::Drag)
-}
+pub(super) fn strip(height: f32) -> gpui::Div {
+    use gpui::{InteractiveElement as _, Styled as _};
 
-#[cfg(not(windows))]
-pub(super) const fn drag<E: gpui::InteractiveElement>(area: E) -> E {
-    area
+    gpui::div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w_full()
+        .h(gpui::px(height))
+        .window_control_area(gpui::WindowControlArea::Drag)
 }
 
 #[cfg(windows)]
@@ -66,11 +73,7 @@ pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gp
             .top_0()
             .left_0()
             .w_full()
-            .when(dialog, |layer| {
-                layer.child(drag(
-                    div().absolute().top_0().left_0().right(px(WIDTH)).h(px(34.)).occlude(),
-                ))
-            })
+            .when(dialog, |layer| layer.child(strip(34.).occlude()))
             .child(
                 kit::row()
                     .absolute()

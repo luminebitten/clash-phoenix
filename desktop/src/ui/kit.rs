@@ -264,7 +264,7 @@ impl AsyncJob {
 /// Standard native page frame. Content occupies the entire area below the header.
 pub(crate) fn page(
     title: impl gpui::IntoElement,
-    actions: impl gpui::IntoElement,
+    actions: impl gpui::IntoElement + gpui::InteractiveElement,
     body: impl gpui::IntoElement,
     cx: &App,
 ) -> Div {
@@ -273,7 +273,12 @@ pub(crate) fn page(
 
 pub(super) const HEADER_HEIGHT: f32 = 58.;
 
-pub(super) fn page_header(title: impl gpui::IntoElement, actions: impl gpui::IntoElement, cx: &App) -> Div {
+/// The window can be moved by everything in the header except its actions.
+pub(super) fn page_header(
+    title: impl gpui::IntoElement,
+    actions: impl gpui::IntoElement + gpui::InteractiveElement,
+    cx: &App,
+) -> Div {
     row()
         .gap_2()
         .w_full()
@@ -283,22 +288,17 @@ pub(super) fn page_header(title: impl gpui::IntoElement, actions: impl gpui::Int
         .border_b_1()
         .border_color(cx.theme().foreground.opacity(0.06))
         .child(
-            super::caption::drag(row())
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .pl(px(20.))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(style::TEXT_TITLE))
-                        .line_height(px(30.))
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .child(title),
-                ),
+            row().flex_1().min_w_0().h_full().pl(px(20.)).child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(style::TEXT_TITLE))
+                    .line_height(px(30.))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(title),
+            ),
         )
-        .child(actions)
+        .child(actions.occlude())
 }
 
 pub(super) fn page_with_header(header: impl gpui::IntoElement, body: impl gpui::IntoElement, cx: &App) -> Div {

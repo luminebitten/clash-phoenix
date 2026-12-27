@@ -697,6 +697,7 @@ impl Render for QuickRule {
                             .icon(IconName::ChevronLeft)
                             .tooltip(t!("shared.actions.cancel"))
                             .disabled(self.saving)
+                            .occlude()
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss(cx))),
                     )
                     .child(kit::heading(title)),
@@ -704,6 +705,8 @@ impl Render for QuickRule {
             .child(
                 div()
                     .id("quick-rule-scroll")
+                    // Scrolled content reaches under the top of the window that moves it.
+                    .occlude()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scrollbar()

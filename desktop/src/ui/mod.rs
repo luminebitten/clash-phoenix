@@ -1007,18 +1007,23 @@ impl Sidebar {
         };
         let update = SilentUpdater::global().ready_version();
         let show_finder = !compact && available_height >= 645.;
-        let brand = row()
+        // Only the bird takes clicks. The name beside it moves the window.
+        let logo = div()
             .id("brand")
+            .flex_shrink_0()
+            .child(img(brand::image(cx)).size(px(40.)))
+            .when(logo_action != "none", |logo| {
+                logo.occlude()
+                    .cursor_pointer()
+                    .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
+                    .on_click(cx.listener(|view, _, window, cx| view.click_logo(window, cx)))
+            });
+        let brand = row()
             .h(px(68.))
             .gap(px(8.))
             .flex_shrink_0()
-            .when_else(logo_action == "none", caption::drag, |logo| {
-                logo.cursor_pointer()
-                    .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
-                    .on_click(cx.listener(|view, _, window, cx| view.click_logo(window, cx)))
-            })
             .when_else(compact, |d| d.justify_center(), |d| d.pl(px(17.)))
-            .child(img(brand::image(cx)).size(px(40.)).flex_shrink_0())
+            .child(logo)
             .when(!compact, |d| {
                 d.child(
                     row()
@@ -1223,6 +1228,9 @@ impl Render for NavDrag {
     }
 }
 
+/// Space above the page header.
+const MAIN_INSET: f32 = 5.;
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = self.compact(window);
@@ -1233,7 +1241,7 @@ impl Render for Workspace {
             .h_full()
             .overflow_hidden()
             .gap_0()
-            .pt(px(5.))
+            .pt(px(MAIN_INSET))
             .pr(px(1.));
         if let Some(page) = &self.active_view {
             // Meter samples should not reconstruct an unrelated list, form or editor.
@@ -1260,7 +1268,10 @@ impl Render for Workspace {
             .text_color(cx.theme().foreground)
             .font_family(cx.theme().font_family.clone())
             .text_size(px(16.))
-            .line_height(px(24.))
+            .line_height(px(24.));
+        #[cfg(windows)]
+        let root = root.child(caption::strip(MAIN_INSET + kit::HEADER_HEIGHT));
+        let root = root
             .child(
                 column()
                     .h_full()
