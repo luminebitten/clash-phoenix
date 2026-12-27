@@ -32,38 +32,23 @@ pub fn require_trusted_core_source(path: &Path) -> anyhow::Result<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn check_platform_location(canonical: &Path) -> Result<(), ServiceError> {
-    // Stop at the protected state root: macOS makes its parent admin-group-writable.
+    // Only the system-managed parents are admin-group-writable. A user can own a 0755 app bundle.
     let paths = crate::core::paths::service_paths().map_err(|error| untrusted(error.to_string()))?;
     let state_root = paths.persistent_state_dir();
     if canonical.starts_with(state_root) {
-        return require_root_owned_chain(canonical, Some(state_root));
+        return require_root_owned_chain(canonical, state_root.parent());
     }
     if !is_trusted_macos_location(canonical) {
         return Err(untrusted(format!(
             "core path {canonical:?} is under neither {state_root:?} nor {MACOS_APPLICATIONS_ROOT}"
         )));
     }
-    // Reject group/other-writable components below /Applications; its admin-writable root is exempt.
-    use std::os::unix::fs::MetadataExt as _;
-    for component in canonical.ancestors() {
-        if component == Path::new(MACOS_APPLICATIONS_ROOT) {
-            break;
-        }
-        let metadata = std::fs::symlink_metadata(component)
-            .map_err(|error| untrusted(format!("failed to inspect core path {component:?}: {error}")))?;
-        if metadata.mode() & 0o022 != 0 {
-            return Err(untrusted(format!(
-                "core path {component:?} is writable by group or other"
-            )));
-        }
-    }
-    Ok(())
+    require_root_owned_chain(canonical, Some(Path::new(MACOS_APPLICATIONS_ROOT)))
 }
 
 #[cfg(target_os = "macos")]
 const MACOS_APPLICATIONS_ROOT: &str = "/Applications";
 
-/// Allow system Applications only; bundles may be owned by the user who installed them.
 #[cfg(target_os = "macos")]
 fn is_trusted_macos_location(canonical: &Path) -> bool {
     canonical.starts_with(MACOS_APPLICATIONS_ROOT)
@@ -78,13 +63,12 @@ fn check_platform_location(canonical: &Path) -> Result<(), ServiceError> {
 
 /// Requires every component up the tree to be root-owned and unwritable by group or other.
 ///
-/// `stop_after` bounds the walk at a directory whose own parents the operating system manages, for
-/// platforms where those parents are deliberately group-writable.
+/// `stop_before` excludes an OS-managed parent that is deliberately group-writable.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn require_root_owned_chain(canonical: &Path, stop_after: Option<&Path>) -> Result<(), ServiceError> {
+fn require_root_owned_chain(canonical: &Path, stop_before: Option<&Path>) -> Result<(), ServiceError> {
     use std::os::unix::fs::MetadataExt as _;
 
-    for component in canonical.ancestors() {
+    for component in canonical.ancestors().take_while(|path| Some(*path) != stop_before) {
         let metadata = std::fs::symlink_metadata(component)
             .map_err(|error| untrusted(format!("failed to inspect core path {component:?}: {error}")))?;
         if metadata.uid() != 0 {
@@ -94,9 +78,6 @@ fn require_root_owned_chain(canonical: &Path, stop_after: Option<&Path>) -> Resu
             return Err(untrusted(format!(
                 "core path {component:?} is writable by group or other"
             )));
-        }
-        if stop_after == Some(component) {
-            break;
         }
     }
     Ok(())
