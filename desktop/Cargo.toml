@@ -39,6 +39,7 @@ phoenix-mihomo = { workspace = true }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "runtime_shaders"] }
 gpui-kit-assets = { version = "=1.1.0", features = ["bundled"] }
+gpui-base = "=1.1.0"
 gpui-component = { version = "=1.1.0", features = ["tree-sitter-yaml", "tree-sitter-javascript"] }
 async-channel = "2.5.0"
 url = "2.5.9"
@@ -85,7 +86,7 @@ base64 = { workspace = true }
 getrandom = "0.4.4"
 futures = { workspace = true }
 tracing = { workspace = true }
-clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false, features = ["client"] }
+phoenix-service = { workspace = true, features = ["client"] }
 arc-swap = "1.9.5"
 tokio-rustls = "0.26.6"
 rustls = { version = "0.23.49", features = ["aws_lc_rs"] }

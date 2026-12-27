@@ -63,7 +63,7 @@ pub(super) fn profile_picker(
             let mut menu = menu
                 .scrollable(true)
                 .min_w(px(230.))
-                .max_h(px(320.).min(window.viewport_size().height * 0.52));
+                .max_h(px(320.).min(crate::ui::caption::viewport(window).height * 0.52));
             let options = view
                 .read_with(cx, |page, _| {
                     page.cached_profiles

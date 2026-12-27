@@ -313,7 +313,8 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "Port {{oldPort}} sedang digunakan, jadi sesi ini menggunakan {{newPort}}. Pengaturan Anda tidak berubah dan {{oldPort}} akan dicoba lagi saat mulai berikutnya.",
-        "automaticFallbackFailed": "Pengalihan otomatis port proxy campuran gagal: {{error}}"
+        "automaticFallbackFailed": "Pengalihan otomatis port proxy campuran gagal: {{error}}",
+        "sharedWithClashVerge": "Clash Verge sedang terbuka dan memakai port proxy yang sama ({{port}}). Ubah port di salah satu aplikasi agar keduanya bisa berjalan."
       }
     },
     "clashCore": {

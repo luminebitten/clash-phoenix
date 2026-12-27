@@ -1,10 +1,7 @@
 use crate::target::TargetSpec;
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::PathBuf};
 
 /// Cargo build profile directory used for staging and packaging.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,20 +44,20 @@ impl ProductMetadata {
     pub const DEFAULT: Self = Self {
         product_name: "Clash Phoenix",
         binary_name: "clash-phoenix",
-        core_binary_name: "verge-mihomo",
+        core_binary_name: "phoenix-mihomo",
         default_identifier: "io.github.georg1ewifey.clash-phoenix",
         publisher: "Clash Phoenix",
         short_description: "Clash Phoenix",
         copyright: "GNU General Public License v3.0",
         macos_category: "public.app-category.developer-tools",
         macos_min_system_version: "11.0",
-        macos_service_bundle_id: "io.github.clash-verge-rev.clash-verge-rev.service",
+        macos_service_bundle_id: "io.github.georg1ewifey.clash-phoenix.service",
         linux_categories: "Network;Utility;",
         url_schemes: &["clash", "clash-phoenix"],
         service_binaries: &[
-            "clash-verge-service",
-            "clash-verge-service-install",
-            "clash-verge-service-uninstall",
+            "clash-phoenix-service",
+            "clash-phoenix-service-install",
+            "clash-phoenix-service-uninstall",
         ],
         required_geo_resources: &["Country.mmdb", "ASN.mmdb", "geosite.dat", "geoip.dat"],
     };
@@ -145,15 +142,6 @@ impl WorkspaceLayout {
     }
 }
 
-/// How `clash_verge_service_ipc` is declared in `desktop/Cargo.toml`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ServiceDependency {
-    /// Published release pinned by inline version (e.g. `2.8.2`).
-    Version(String),
-    /// Local path override for service development.
-    LocalPath(PathBuf),
-}
-
 /// Metadata extracted from `desktop/Cargo.toml`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopManifest {
@@ -162,39 +150,20 @@ pub struct DesktopManifest {
     pub description: String,
     pub license: Option<String>,
     pub bundle_identifier: String,
-    pub service_dependency: ServiceDependency,
 }
 
 impl DesktopManifest {
-    /// Reads and parses `desktop/Cargo.toml` (falling back to workspace dependencies if inherited).
+    /// Reads and parses `desktop/Cargo.toml`.
     pub fn load(layout: &WorkspaceLayout) -> Result<Self> {
         let manifest_path = layout.desktop_manifest_path();
         let raw = fs::read_to_string(&manifest_path)
             .with_context(|| format!("failed to read desktop manifest at {}", manifest_path.display()))?;
-        let workspace_raw = fs::read_to_string(layout.workspace_root.join("Cargo.toml")).ok();
-        Self::parse_toml(
-            &raw,
-            &layout.desktop_dir,
-            workspace_raw.as_deref(),
-            &layout.workspace_root,
-        )
+        Self::parse_toml(&raw)
     }
 
     /// Parses desktop manifest metadata from TOML text.
-    pub fn parse_toml(
-        desktop_toml: &str,
-        desktop_dir: &Path,
-        workspace_toml: Option<&str>,
-        workspace_root: &Path,
-    ) -> Result<Self> {
+    pub fn parse_toml(desktop_toml: &str) -> Result<Self> {
         let parsed: RawDesktopManifest = toml::from_str(desktop_toml).context("failed to parse desktop/Cargo.toml")?;
-
-        let service_dep = parsed
-            .dependencies
-            .and_then(|deps| deps.clash_verge_service_ipc)
-            .context("desktop/Cargo.toml is missing `clash_verge_service_ipc` dependency")?;
-
-        let service_dependency = resolve_service_dep(&service_dep, desktop_dir, workspace_toml, workspace_root)?;
 
         let bundle_identifier = parsed
             .package
@@ -216,69 +185,8 @@ impl DesktopManifest {
             description,
             license: parsed.package.license,
             bundle_identifier,
-            service_dependency,
         })
     }
-}
-
-/// Resolved `clash-verge-service-ipc` GitHub release archive descriptor.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ServiceRelease {
-    pub version_tag: String,
-    pub archive_file: String,
-    pub download_url: String,
-}
-
-const SERVICE_URL_PREFIX: &str = "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download";
-
-/// Resolves the pinned `clash-verge-service-ipc` release archive URL for a target.
-///
-pub fn resolve_service_release(version: &str, target: &TargetSpec) -> Result<ServiceRelease> {
-    let trimmed = version.trim();
-    if trimmed.is_empty() || !is_usable_version(trimmed) {
-        bail!("invalid clash_verge_service_ipc version `{version}`");
-    }
-    let version_tag = if trimmed.starts_with('v') {
-        trimmed.to_owned()
-    } else {
-        format!("v{trimmed}")
-    };
-    let archive_ext = target.os.service_archive_ext();
-    let archive_file = format!("clash-verge-service-ipc-{version_tag}-{}.{archive_ext}", target.triple);
-    let download_url = format!("{SERVICE_URL_PREFIX}/{version_tag}/{archive_file}");
-
-    Ok(ServiceRelease {
-        version_tag,
-        archive_file,
-        download_url,
-    })
-}
-
-/// Parses the pinned Mihomo core version from the top release section of `Changelog.md`.
-///
-/// Matches entries maintained by the changelog sync convention, e.g.:
-/// `- **Mihomo 内核升级至 v1.19.35**`
-pub fn parse_mihomo_version_from_changelog(changelog: &str) -> Option<String> {
-    let section = first_changelog_section(changelog)?;
-    for line in section.lines() {
-        let trimmed = line.trim();
-        if !trimmed.starts_with('-') || !trimmed.contains("Mihomo") {
-            continue;
-        }
-        let Some((_, after_marker)) = trimmed.split_once("内核升级至") else {
-            continue;
-        };
-        let token = after_marker.trim().trim_end_matches('*').split_whitespace().next()?;
-        let normalized = if token.starts_with('v') {
-            token.to_owned()
-        } else {
-            format!("v{token}")
-        };
-        if is_usable_version(&normalized) && normalized[1..].contains('.') {
-            return Some(normalized);
-        }
-    }
-    None
 }
 
 /// Validates that a version string is safe to interpolate into release URLs and filenames.
@@ -291,26 +199,9 @@ pub(crate) fn is_usable_version(version: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'))
 }
 
-fn first_changelog_section(changelog: &str) -> Option<&str> {
-    let mut offset = 0;
-    let mut section_start = None;
-    for line in changelog.split_inclusive('\n') {
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.starts_with("## ") {
-            if let Some(start) = section_start {
-                return Some(&changelog[start..offset]);
-            }
-            section_start = Some(offset + line.len());
-        }
-        offset += line.len();
-    }
-    section_start.map(|start| &changelog[start..])
-}
-
 #[derive(Debug, Deserialize)]
 struct RawDesktopManifest {
     package: RawPackage,
-    dependencies: Option<RawDependencies>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -332,77 +223,12 @@ struct RawBundleMetadata {
     identifier: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct RawDependencies {
-    clash_verge_service_ipc: Option<RawDependencySpec>,
-}
-
-#[derive(Debug, Deserialize)]
-struct RawWorkspaceManifest {
-    workspace: Option<RawWorkspaceSection>,
-}
-
-#[derive(Debug, Deserialize)]
-struct RawWorkspaceSection {
-    dependencies: Option<RawDependencies>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum RawDependencySpec {
-    Simple(String),
-    Detailed(RawDetailedDependency),
-}
-
-#[derive(Debug, Deserialize)]
-struct RawDetailedDependency {
-    version: Option<String>,
-    path: Option<String>,
-    workspace: Option<bool>,
-}
-
-fn resolve_service_dep(
-    spec: &RawDependencySpec,
-    manifest_dir: &Path,
-    workspace_toml: Option<&str>,
-    workspace_root: &Path,
-) -> Result<ServiceDependency> {
-    match spec {
-        RawDependencySpec::Simple(version) => Ok(ServiceDependency::Version(version.clone())),
-        RawDependencySpec::Detailed(detail) => {
-            if let Some(path) = &detail.path {
-                return Ok(ServiceDependency::LocalPath(manifest_dir.join(path)));
-            }
-            if detail.workspace == Some(true) {
-                let raw = workspace_toml.context(
-                    "clash_verge_service_ipc uses `workspace = true`, but root Cargo.toml could not be read",
-                )?;
-                let parsed: RawWorkspaceManifest =
-                    toml::from_str(raw).context("failed to parse workspace Cargo.toml")?;
-                let ws_dep = parsed
-                    .workspace
-                    .and_then(|ws| ws.dependencies)
-                    .and_then(|deps| deps.clash_verge_service_ipc)
-                    .context("workspace Cargo.toml is missing `clash_verge_service_ipc` dependency")?;
-                return resolve_service_dep(&ws_dep, workspace_root, None, workspace_root);
-            }
-            let version = detail
-                .version
-                .clone()
-                .context("clash_verge_service_ipc dependency must declare an inline `version` or `path`")?;
-            Ok(ServiceDependency::Version(version))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{DesktopManifest, ServiceDependency, parse_mihomo_version_from_changelog, resolve_service_release};
-    use crate::target::TargetSpec;
-    use std::path::Path;
+    use super::DesktopManifest;
 
     #[test]
-    fn parses_desktop_manifest_with_inline_service_version() -> anyhow::Result<()> {
+    fn parses_desktop_package_metadata() -> anyhow::Result<()> {
         let toml = r#"
 [package]
 name = "clash-phoenix"
@@ -412,80 +238,11 @@ license = "GPL-3.0-only"
 
 [package.metadata.bundle]
 identifier = "io.github.georg1ewifey.clash-phoenix"
-
-[dependencies]
-clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false, features = ["client"] }
 "#;
-        let manifest = DesktopManifest::parse_toml(toml, Path::new("desktop"), None, Path::new("."))?;
+        let manifest = DesktopManifest::parse_toml(toml)?;
         assert_eq!(manifest.package_name, "clash-phoenix");
         assert_eq!(manifest.version, "2.6.1");
         assert_eq!(manifest.bundle_identifier, "io.github.georg1ewifey.clash-phoenix");
-        assert_eq!(
-            manifest.service_dependency,
-            ServiceDependency::Version("2.8.2".to_owned())
-        );
-
-        let target = TargetSpec::from_triple("x86_64-pc-windows-msvc", true)?;
-        let release = resolve_service_release("2.8.2", &target)?;
-        assert_eq!(release.version_tag, "v2.8.2");
-        assert_eq!(
-            release.archive_file,
-            "clash-verge-service-ipc-v2.8.2-x86_64-pc-windows-msvc.zip"
-        );
-        assert_eq!(
-            release.download_url,
-            "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download/v2.8.2/clash-verge-service-ipc-v2.8.2-x86_64-pc-windows-msvc.zip"
-        );
         Ok(())
-    }
-
-    #[test]
-    fn parses_local_service_path_override() -> anyhow::Result<()> {
-        let toml = r#"
-[package]
-name = "clash-phoenix"
-version = "2.6.1"
-
-[dependencies]
-clash_verge_service_ipc = { path = "../../clash-verge-service-ipc" }
-"#;
-        let manifest = DesktopManifest::parse_toml(toml, Path::new("desktop"), None, Path::new("."))?;
-        assert_eq!(
-            manifest.service_dependency,
-            ServiceDependency::LocalPath(Path::new("desktop").join("../../clash-verge-service-ipc"))
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn parses_pinned_mihomo_version_from_top_changelog_section() {
-        let changelog = "\
-<!-- comment -->
-## v2.6.1
-
-- **Mihomo 内核升级至 v1.19.35**
-
-## v2.6.0
-
-- **Mihomo 内核升级至 v1.19.20**
-";
-        assert_eq!(
-            parse_mihomo_version_from_changelog(changelog),
-            Some("v1.19.35".to_owned())
-        );
-    }
-
-    #[test]
-    fn ignores_older_changelog_sections_when_top_has_no_mihomo_pin() {
-        let changelog = "\
-## v2.6.2
-
-- 修复问题
-
-## v2.6.1
-
-- **Mihomo 内核升级至 v1.19.35**
-";
-        assert_eq!(parse_mihomo_version_from_changelog(changelog), None);
     }
 }

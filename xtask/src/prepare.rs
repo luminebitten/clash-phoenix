@@ -1,10 +1,7 @@
 use crate::{
-    archive::{decompress_gzip, extract_tar_gz_named_files, extract_zip_matching_file, extract_zip_named_files},
+    archive::{decompress_gzip, extract_zip_matching_file},
     cli::PrepareArgs,
-    config::{
-        BuildProfile, DesktopManifest, ProductMetadata, ServiceDependency, WorkspaceLayout, is_usable_version,
-        parse_mihomo_version_from_changelog, resolve_service_release,
-    },
+    config::{BuildProfile, ProductMetadata, WorkspaceLayout, is_usable_version},
     download::{
         CacheManifest, DownloadClient, ExpectedFormat, MAX_DOWNLOAD_BYTES, VersionCache, sha256_hex, write_file_atomic,
     },
@@ -89,7 +86,7 @@ pub struct PrepareReport {
     pub skipped: Vec<PathBuf>,
 }
 
-/// Downloads, verifies, and stages Mihomo core, service binaries, and runtime resources.
+/// Builds the service and stages its binaries alongside the downloaded core and runtime resources.
 ///
 pub async fn prepare(layout: &WorkspaceLayout, args: &PrepareArgs) -> Result<PrepareReport> {
     let target = TargetSpec::resolve(args.target.as_deref())?;
@@ -106,7 +103,6 @@ pub async fn prepare(layout: &WorkspaceLayout, args: &PrepareArgs) -> Result<Pre
     fs::create_dir_all(&resources_dir).with_context(|| format!("failed to create {}", resources_dir.display()))?;
     fs::create_dir_all(&service_dir).with_context(|| format!("failed to create {}", service_dir.display()))?;
 
-    let desktop_manifest = DesktopManifest::load(layout)?;
     let manifest_path = layout
         .cache_dir
         .join(format!("manifest-{}-{}.json", profile.dir_name(), target.triple));
@@ -131,17 +127,7 @@ pub async fn prepare(layout: &WorkspaceLayout, args: &PrepareArgs) -> Result<Pre
         &mut report,
     )
     .await?;
-    prepare_service_binaries(
-        layout,
-        &desktop_manifest.service_dependency,
-        &target,
-        &service_dir,
-        args.force,
-        &client,
-        &mut cache,
-        &mut report,
-    )
-    .await?;
+    prepare_service_binaries(layout, &target, &service_dir, args.force, &mut report)?;
 
     for resource in GEO_RESOURCES {
         prepare_remote_resource(resource, &resources_dir, args.force, &client, &mut cache, &mut report).await?;
@@ -170,13 +156,6 @@ pub async fn prepare(layout: &WorkspaceLayout, args: &PrepareArgs) -> Result<Pre
 }
 
 async fn resolve_mihomo_version(layout: &WorkspaceLayout, force: bool, client: &DownloadClient) -> Result<String> {
-    let changelog_path = layout.workspace_root.join("Changelog.md");
-    if let Ok(changelog) = fs::read_to_string(&changelog_path)
-        && let Some(pinned) = parse_mihomo_version_from_changelog(&changelog)
-    {
-        return Ok(pinned);
-    }
-
     let version_cache_path = layout.cache_dir.join("version_cache.json");
     let mut version_cache = VersionCache::load(&version_cache_path);
     if !force
@@ -239,170 +218,54 @@ async fn prepare_mihomo(
     Ok(())
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal staging helper keeps prepare() readable without introducing a speculative context DTO"
-)]
-async fn prepare_service_binaries(
+fn prepare_service_binaries(
     layout: &WorkspaceLayout,
-    dependency: &ServiceDependency,
     target: &TargetSpec,
     service_dir: &Path,
     force: bool,
-    client: &DownloadClient,
-    cache: &mut CacheManifest,
     report: &mut PrepareReport,
 ) -> Result<()> {
-    let binary_names: Vec<String> = ProductMetadata::DEFAULT
-        .service_binaries
-        .iter()
-        .map(|stem| target.binary_name(stem))
-        .collect();
-
-    match dependency {
-        ServiceDependency::LocalPath(local_dir) => {
-            build_local_service_binaries(layout, local_dir, target, service_dir, &binary_names, cache, report)
-        }
-        ServiceDependency::Version(version) => {
-            download_service_binaries(
-                version,
-                target,
-                service_dir,
-                &binary_names,
-                force,
-                client,
-                cache,
-                report,
-            )
-            .await
-        }
-    }
-}
-
-fn build_local_service_binaries(
-    layout: &WorkspaceLayout,
-    local_dir: &Path,
-    target: &TargetSpec,
-    service_dir: &Path,
-    binary_names: &[String],
-    cache: &mut CacheManifest,
-    report: &mut PrepareReport,
-) -> Result<()> {
-    let manifest_path = local_dir.join("Cargo.toml");
     let target_dir = layout.target_dir.join("bundled-service");
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-
-    println!(
-        "Building local clash-verge-service-ipc from {}...",
-        manifest_path.display()
-    );
-    let status = Command::new(&cargo)
-        .arg("build")
-        .arg("--manifest-path")
-        .arg(&manifest_path)
-        .arg("--target-dir")
-        .arg(&target_dir)
+    println!("Building phoenix-service ({})...", target.triple);
+    let status = Command::new(cargo)
+        .current_dir(&layout.workspace_root)
         .args([
-            "--target",
-            target.triple,
-            "--release",
+            "build",
+            "--locked",
+            "-p",
+            "phoenix-service",
             "--features",
             "standalone,client",
+            "--release",
             "--bins",
         ])
+        .args(["--target", target.triple, "--target-dir"])
+        .arg(&target_dir)
+        // A panic in a supervisor task must fail the service so the OS can restart it.
+        .env("CARGO_PROFILE_RELEASE_PANIC", "abort")
+        .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "3")
+        .env("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1")
         .status()
-        .context("failed to invoke cargo for local clash-verge-service-ipc build")?;
-
+        .context("failed to invoke cargo for phoenix-service")?;
     if !status.success() {
-        bail!("local clash-verge-service-ipc build failed with status {status}");
+        bail!("phoenix-service build failed with status {status}");
     }
 
     let built_dir = target_dir.join(target.triple).join("release");
-    let source_label = format!("local:{}", manifest_path.display());
-    for name in binary_names {
-        let src = built_dir.join(name);
+    for stem in ProductMetadata::DEFAULT.service_binaries {
+        let name = target.binary_name(stem);
+        let src = built_dir.join(&name);
         let bytes = fs::read(&src).with_context(|| format!("missing built service binary {}", src.display()))?;
-        ExpectedFormat::Executable(target.os).verify(&bytes, name)?;
-        let digest = sha256_hex(&bytes);
+        ExpectedFormat::Executable(target.os).verify(&bytes, &name)?;
         let dest = service_dir.join(name);
+        if !force && fs::read(&dest).is_ok_and(|staged| staged == bytes) {
+            report.skipped.push(dest);
+            continue;
+        }
         write_file_atomic(&dest, &bytes, target.os.is_unix())?;
-        cache.record(
-            format!("service:{name}"),
-            source_label.clone(),
-            "local".to_owned(),
-            digest,
-        );
         report.updated.push(dest);
     }
-    Ok(())
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal helper separating remote archive staging from local source builds"
-)]
-async fn download_service_binaries(
-    version: &str,
-    target: &TargetSpec,
-    service_dir: &Path,
-    binary_names: &[String],
-    force: bool,
-    client: &DownloadClient,
-    cache: &mut CacheManifest,
-    report: &mut PrepareReport,
-) -> Result<()> {
-    let release = resolve_service_release(version, target)?;
-    let all_cached = !force
-        && binary_names.iter().all(|name| {
-            let dest = service_dir.join(name);
-            cache.is_up_to_date(
-                &format!("service:{name}"),
-                &dest,
-                &release.download_url,
-                &release.version_tag,
-            )
-        });
-
-    if all_cached {
-        for name in binary_names {
-            report.skipped.push(service_dir.join(name));
-        }
-        return Ok(());
-    }
-
-    println!(
-        "Downloading clash-verge-service-ipc {} ({})...",
-        release.version_tag, target.triple
-    );
-    let archive_bytes = client.fetch_bytes(&release.download_url, MAX_DOWNLOAD_BYTES).await?;
-    let extracted = match target.os {
-        TargetOs::Windows => {
-            ExpectedFormat::ZipArchive.verify(&archive_bytes, &release.archive_file)?;
-            extract_zip_named_files(&archive_bytes, binary_names)?
-        }
-        TargetOs::Macos | TargetOs::Linux => {
-            ExpectedFormat::Gzip.verify(&archive_bytes, &release.archive_file)?;
-            extract_tar_gz_named_files(&archive_bytes, binary_names)?
-        }
-    };
-
-    for name in binary_names {
-        let bytes = extracted
-            .get(name)
-            .with_context(|| format!("service binary `{name}` missing from {}", release.archive_file))?;
-        ExpectedFormat::Executable(target.os).verify(bytes, name)?;
-        let digest = sha256_hex(bytes);
-        let dest = service_dir.join(name);
-        write_file_atomic(&dest, bytes, target.os.is_unix())?;
-        cache.record(
-            format!("service:{name}"),
-            release.download_url.clone(),
-            release.version_tag.clone(),
-            digest,
-        );
-        report.updated.push(dest);
-    }
-
     Ok(())
 }
 

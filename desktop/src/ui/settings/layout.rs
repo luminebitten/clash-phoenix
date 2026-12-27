@@ -416,7 +416,7 @@ impl Settings {
                     .child(div().text_size(px(16.)).pr(px(8.)).child(CoreSettings::app_version())),
             );
 
-        let wide = window.viewport_size().width >= px(900.);
+        let wide = crate::ui::caption::viewport(window).width >= px(900.);
         let column = || {
             kit::column()
                 .gap(px(12.))

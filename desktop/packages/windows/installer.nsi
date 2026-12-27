@@ -14,15 +14,8 @@ SetDatablockOptimize on
 
 !define PRODUCT "Clash Phoenix"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT}"
-!define SERVICE "clash_verge_service"
+!define SERVICE "clash_phoenix_service"
 !define SERVICE_KEY "SYSTEM\CurrentControlSet\Services\${SERVICE}"
-!define CLASH_VERGE_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Clash Verge"
-!define CLASH_VERGE_DATA "io.github.clash-verge-rev.clash-verge-rev"
-!if "${ARCH}" == "ia32"
-  !define REG_VIEW 32
-!else
-  !define REG_VIEW 64
-!endif
 !define MUI_ICON "${ASSETS}\icons\icon.ico"
 !define MUI_UNICON "${ASSETS}\icons\icon.ico"
 !define MUI_ABORTWARNING
@@ -45,9 +38,8 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 
 Var RestartAfter
-Var ServiceStart
-Var ServiceRunning
 Var IsUpdate
+Var PreviousPhoenix
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${ASSETS}\..\LICENSE"
@@ -71,11 +63,6 @@ LangString Repair ${LANG_ENGLISH} "Open Clash Phoenix settings to repair the sys
 LangString Repair ${LANG_SIMPCHINESE} "请打开 Clash Phoenix 设置以修复系统服务。"
 LangString Repair ${LANG_RUSSIAN} "Откройте настройки Clash Phoenix для восстановления службы."
 LangString Repair ${LANG_VIETNAMESE} "Mở cài đặt Clash Phoenix để sửa dịch vụ hệ thống."
-LangString RemoveService ${LANG_ENGLISH} "Clash Verge data was found for this user. If you still use Clash Verge, it needs the shared system service. Remove the service anyway?"
-LangString RemoveService ${LANG_SIMPCHINESE} "检测到当前用户的 Clash Verge 数据。如果您仍在使用 Clash Verge，它需要这个共享的系统服务。仍要移除该服务吗？"
-LangString RemoveService ${LANG_RUSSIAN} "Найдены данные Clash Verge этого пользователя. Если вы ещё используете Clash Verge, ему нужна общая системная служба. Всё равно удалить службу?"
-LangString RemoveService ${LANG_VIETNAMESE} "Đã tìm thấy dữ liệu Clash Verge của người dùng này. Nếu bạn vẫn dùng Clash Verge, ứng dụng đó cần dịch vụ hệ thống dùng chung. Vẫn gỡ dịch vụ?"
-
 Function .onInit
   ${IfNot} ${AtLeastWin10}
     MessageBox MB_OK|MB_ICONSTOP "Clash Phoenix requires Windows 10 or later." /SD IDOK
@@ -159,35 +146,6 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-!macro FindClashVergeKey root view
-  ${If} $1 == 0
-    SetRegView ${view}
-    ReadRegStr $0 ${root} "${CLASH_VERGE_KEY}" "UninstallString"
-    ${If} $0 != ""
-      StrCpy $1 1
-    ${EndIf}
-  ${EndIf}
-!macroend
-
-; Sets $1 to 1 while Clash Verge is installed or running, because it uses the same service.
-!macro DetectClashVerge
-  StrCpy $1 0
-  !insertmacro FindClashVergeKey HKLM 64
-  !insertmacro FindClashVergeKey HKLM 32
-  !insertmacro FindClashVergeKey HKCU 64
-  !insertmacro FindClashVergeKey HKCU 32
-  SetRegView ${REG_VIEW}
-  ${If} $1 == 0
-    nsExec::ExecToStack '"$SYSDIR\cmd.exe" /D /S /C ""$SYSDIR\tasklist.exe" /NH /FI "IMAGENAME eq clash-verge.exe" | "$SYSDIR\find.exe" /I "clash-verge.exe""'
-    Pop $0
-    Pop $2
-    ; find reports 1 only when nothing matched; a failed check must not cost the client its service.
-    ${If} $0 != 1
-      StrCpy $1 1
-    ${EndIf}
-  ${EndIf}
-!macroend
-
 ; Another copy of Phoenix may own the task, so remove it only while it starts this one.
 !macro RemoveLogonTask name
   nsExec::ExecToStack '"$SYSDIR\cmd.exe" /D /S /C ""$SYSDIR\schtasks.exe" /Query /TN "${name}" /XML | "$SYSDIR\find.exe" /I "$INSTDIR\clash-phoenix.exe""'
@@ -201,37 +159,12 @@ FunctionEnd
 
 Section "Clash Phoenix"
   !insertmacro RequireClosed
-  !insertmacro DetectClashVerge
-  ReadRegDWORD $ServiceStart HKLM "${SERVICE_KEY}" "Start"
-  ; Reinstalling the shared service would stop the core it may be running for Clash Verge.
-  ${If} $1 == 1
-    StrCpy $ServiceStart ""
+  ${If} ${FileExists} "$INSTDIR\clash-phoenix.exe"
+    StrCpy $PreviousPhoenix 1
   ${EndIf}
-  StrCpy $ServiceRunning 0
-  ${If} $ServiceStart != ""
-    System::Call 'advapi32::OpenSCManagerW(p 0, p 0, i 1) p.r0'
-    ${If} $0 != 0
-      System::Call 'advapi32::OpenServiceW(p r0, w "${SERVICE}", i 4) p.r1'
-      ${If} $1 != 0
-        System::Alloc 28
-        Pop $2
-        System::Call 'advapi32::QueryServiceStatus(p r1, p r2) i.r3'
-        ${If} $3 != 0
-          System::Call '*$2(i, i.r4)'
-          ${If} $4 == 4
-            StrCpy $ServiceRunning 1
-          ${EndIf}
-        ${EndIf}
-        System::Free $2
-        System::Call 'advapi32::CloseServiceHandle(p r1)'
-      ${EndIf}
-      System::Call 'advapi32::CloseServiceHandle(p r0)'
-    ${EndIf}
-  ${EndIf}
-
   SetOutPath "$INSTDIR"
   File "${STAGE}\clash-phoenix.exe"
-  File "${STAGE}\verge-mihomo.exe"
+  File "${STAGE}\phoenix-mihomo.exe"
   SetOutPath "$INSTDIR\resources\licenses"
   File "/oname=Clash-Phoenix.txt" "${ASSETS}\..\LICENSE"
   File "/oname=Maple-Mono.txt" "${ASSETS}\assets\fonts\MapleMono-LICENSE.txt"
@@ -242,30 +175,23 @@ Section "Clash Phoenix"
   File "${STAGE}\resources\geoip.dat"
   File "${STAGE}\resources\geosite.dat"
   File "${STAGE}\resources\enableLoopback.exe"
-  File "${STAGE}\resources\clash-verge-service.exe"
-  File "${STAGE}\resources\clash-verge-service-install.exe"
-  File "${STAGE}\resources\clash-verge-service-uninstall.exe"
+  File "${STAGE}\resources\clash-phoenix-service.exe"
+  File "${STAGE}\resources\clash-phoenix-service-install.exe"
+  File "${STAGE}\resources\clash-phoenix-service-uninstall.exe"
   SetOutPath "$INSTDIR"
-  ${If} $ServiceStart != ""
-    nsExec::ExecToLog '"$INSTDIR\resources\clash-verge-service-install.exe" --install-service --install-core "$INSTDIR\verge-mihomo.exe" --sha256 "${MIHOMO_SHA256}"'
+  ${If} $PreviousPhoenix == 1
+    nsExec::ExecToLog '"$INSTDIR\resources\clash-phoenix-service-install.exe" --upgrade-service --install-core "$INSTDIR\phoenix-mihomo.exe" --sha256 "${MIHOMO_SHA256}"'
     Pop $0
-    ${If} $0 == 0
-      ${If} $ServiceStart == 3
-        nsExec::ExecToLog '"$SYSDIR\sc.exe" config "${SERVICE}" start= demand'
-        Pop $0
-      ${ElseIf} $ServiceStart == 4
-        nsExec::ExecToLog '"$SYSDIR\sc.exe" config "${SERVICE}" start= disabled'
-        Pop $0
-      ${EndIf}
-      ${If} $ServiceRunning == 0
-        nsExec::ExecToLog '"$SYSDIR\sc.exe" stop "${SERVICE}"'
-        Pop $1
-      ${EndIf}
-    ${EndIf}
     ${If} $0 != 0
       MessageBox MB_OK|MB_ICONEXCLAMATION "$(Repair)" /SD IDOK
       SetErrorLevel 2
     ${EndIf}
+
+    ; The upgrade helper checks for the old bundle before we remove its files.
+    Delete /REBOOTOK "$INSTDIR\verge-mihomo.exe"
+    Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service.exe"
+    Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service-install.exe"
+    Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service-uninstall.exe"
   ${EndIf}
 
   ReadRegStr $0 HKCR "clash\shell\open\command" ""
@@ -298,23 +224,12 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro RequireClosed
-  !insertmacro DetectClashVerge
   ReadRegDWORD $0 HKLM "${SERVICE_KEY}" "Start"
   ${If} $0 != ""
-  ${AndIf} $1 == 0
-    ; A copy of Clash Verge that is neither registered nor open only shows in its data.
-    SetShellVarContext current
-    ${If} ${FileExists} "$APPDATA\${CLASH_VERGE_DATA}\*.*"
-      MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(RemoveService)" /SD IDNO IDYES +2
-      StrCpy $1 1
-    ${EndIf}
-    SetShellVarContext all
-    ${If} $1 == 0
-      nsExec::ExecToLog '"$INSTDIR\resources\clash-verge-service-uninstall.exe"'
-      Pop $0
-      ${If} $0 != 0
-        Abort
-      ${EndIf}
+    nsExec::ExecToLog '"$INSTDIR\resources\clash-phoenix-service-uninstall.exe"'
+    Pop $0
+    ${If} $0 != 0
+      Abort
     ${EndIf}
   ${EndIf}
   !insertmacro RemoveScheme HKLM "clash"
@@ -331,7 +246,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Clash Phoenix.lnk"
   Delete "$DESKTOP\Clash Phoenix.lnk"
   Delete "$INSTDIR\clash-phoenix.exe"
-  Delete "$INSTDIR\verge-mihomo.exe"
+  Delete "$INSTDIR\phoenix-mihomo.exe"
   Delete "$INSTDIR\resources\licenses\Clash-Phoenix.txt"
   Delete "$INSTDIR\resources\licenses\Maple-Mono.txt"
   Delete "$INSTDIR\resources\licenses\Material-Icons.txt"
@@ -341,9 +256,9 @@ Section "Uninstall"
   Delete "$INSTDIR\resources\geoip.dat"
   Delete "$INSTDIR\resources\geosite.dat"
   Delete "$INSTDIR\resources\enableLoopback.exe"
-  Delete "$INSTDIR\resources\clash-verge-service.exe"
-  Delete "$INSTDIR\resources\clash-verge-service-install.exe"
-  Delete "$INSTDIR\resources\clash-verge-service-uninstall.exe"
+  Delete "$INSTDIR\resources\clash-phoenix-service.exe"
+  Delete "$INSTDIR\resources\clash-phoenix-service-install.exe"
+  Delete "$INSTDIR\resources\clash-phoenix-service-uninstall.exe"
   RMDir "$INSTDIR\resources"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

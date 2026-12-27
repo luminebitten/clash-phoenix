@@ -2,14 +2,13 @@ use crate::download::MAX_DOWNLOAD_BYTES;
 use anyhow::{Context as _, Result, bail};
 use flate2::{Compression, GzBuilder, read::GzDecoder};
 use std::{
-    collections::BTreeMap,
     fs::File,
     io::{BufWriter, Cursor, Read, Write},
     path::{Component, Path, PathBuf},
 };
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-/// Upper bound for any single extracted file to defend against zip/tar bombs (128 MiB).
+/// Upper bound for any single extracted file to defend against archive bombs (128 MiB).
 const MAX_EXTRACTED_BYTES: usize = MAX_DOWNLOAD_BYTES;
 const TAR_BLOCK_SIZE: usize = 512;
 
@@ -61,126 +60,6 @@ pub(crate) fn extract_zip_matching_file(
         .by_index(chosen)
         .with_context(|| format!("failed to read `{preferred_name}` from zip archive"))?;
     read_bounded(entry, MAX_EXTRACTED_BYTES, preferred_name)
-}
-
-/// Extracts all requested files (matched by safe basename) from a `.zip` archive in memory.
-pub(crate) fn extract_zip_named_files(
-    archive_bytes: &[u8],
-    required_names: &[String],
-) -> Result<BTreeMap<String, Vec<u8>>> {
-    let mut archive = ZipArchive::new(Cursor::new(archive_bytes)).context("failed to open zip archive")?;
-    let mut extracted = BTreeMap::new();
-
-    for index in 0..archive.len() {
-        let entry = archive
-            .by_index(index)
-            .with_context(|| format!("failed to inspect zip entry #{index}"))?;
-        if !entry.is_file() {
-            continue;
-        }
-        let Some(safe_path) = entry.enclosed_name() else {
-            bail!("zip archive contains unsafe path at entry #{index}");
-        };
-        let Some(file_name) = safe_path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        if required_names.iter().any(|wanted| wanted == file_name) {
-            let owned_name = file_name.to_owned();
-            let contents = read_bounded(entry, MAX_EXTRACTED_BYTES, &owned_name)?;
-            extracted.insert(owned_name, contents);
-        }
-    }
-
-    for name in required_names {
-        if !extracted.contains_key(name) {
-            bail!("expected binary `{name}` not found in zip archive");
-        }
-    }
-
-    Ok(extracted)
-}
-
-/// Extracts all requested regular files (matched by safe basename) from a `.tar.gz` archive.
-///
-/// Pure-Rust POSIX ustar / PAX / GNU-LongName reader; ignores symlinks and rejects path traversal.
-pub(crate) fn extract_tar_gz_named_files(
-    archive_bytes: &[u8],
-    required_names: &[String],
-) -> Result<BTreeMap<String, Vec<u8>>> {
-    let mut decoder = GzDecoder::new(Cursor::new(archive_bytes));
-    let mut extracted = BTreeMap::new();
-    let mut pending = TarEntryOverrides::default();
-
-    while let Some(header) = read_tar_header(&mut decoder)? {
-        process_tar_entry(&mut decoder, &header, required_names, &mut pending, &mut extracted)?;
-    }
-
-    for name in required_names {
-        if !extracted.contains_key(name) {
-            bail!("expected binary `{name}` not found in tar.gz archive");
-        }
-    }
-
-    Ok(extracted)
-}
-
-#[derive(Default)]
-struct TarEntryOverrides {
-    long_name: Option<String>,
-    pax_size: Option<u64>,
-}
-
-fn process_tar_entry(
-    decoder: &mut impl Read,
-    header: &[u8; TAR_BLOCK_SIZE],
-    required_names: &[String],
-    pending: &mut TarEntryOverrides,
-    extracted: &mut BTreeMap<String, Vec<u8>>,
-) -> Result<()> {
-    verify_tar_checksum(header)?;
-    let typeflag = header[156];
-    let raw_size = parse_tar_number(&header[124..136]).context("invalid size field in tar header")?;
-    let size = pending.pax_size.take().unwrap_or(raw_size);
-    let padding = tar_padding(size);
-
-    match typeflag {
-        b'L' => {
-            let data = read_tar_payload(decoder, size, padding, 64 * 1024, "GNU longname")?;
-            let path_str = String::from_utf8(trim_trailing_nul(&data).to_vec())
-                .context("non-UTF-8 GNU longname entry in tar archive")?;
-            pending.long_name = Some(path_str);
-        }
-        b'x' => {
-            let data = read_tar_payload(decoder, size, padding, 64 * 1024, "PAX header")?;
-            let (pax_path, pax_size) = parse_pax_records(&data);
-            if let Some(path) = pax_path {
-                pending.long_name = Some(path);
-            }
-            pending.pax_size = pax_size;
-        }
-        b'g' => skip_tar_payload(decoder, size, padding)?,
-        b'0' | 0 => {
-            let raw_path = pending.long_name.take().unwrap_or_else(|| parse_ustar_path(header));
-            let safe_path = sanitize_archive_path(&raw_path)?;
-            let matched_name = safe_path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .filter(|name| required_names.iter().any(|wanted| wanted == name))
-                .map(str::to_owned);
-
-            if let Some(name) = matched_name {
-                let data = read_tar_payload(decoder, size, padding, MAX_EXTRACTED_BYTES, &name)?;
-                extracted.insert(name, data);
-            } else {
-                skip_tar_payload(decoder, size, padding)?;
-            }
-        }
-        _ => {
-            pending.long_name = None;
-            skip_tar_payload(decoder, size, padding)?;
-        }
-    }
-    Ok(())
 }
 
 /// Entry descriptor for deterministic archive creation.
@@ -419,164 +298,9 @@ fn read_bounded(reader: impl Read, max_bytes: usize, label: &str) -> Result<Vec<
     Ok(output)
 }
 
-fn read_tar_header(reader: &mut impl Read) -> Result<Option<[u8; TAR_BLOCK_SIZE]>> {
-    let mut block = [0_u8; TAR_BLOCK_SIZE];
-    let mut filled = 0;
-    while filled < TAR_BLOCK_SIZE {
-        let read = reader
-            .read(&mut block[filled..])
-            .context("failed to read tar header block")?;
-        if read == 0 {
-            if filled == 0 {
-                return Ok(None);
-            }
-            bail!("truncated tar header block ({filled} of {TAR_BLOCK_SIZE} bytes)");
-        }
-        filled += read;
-    }
-
-    if block.iter().all(|byte| *byte == 0) {
-        return Ok(None);
-    }
-    Ok(Some(block))
-}
-
-fn verify_tar_checksum(header: &[u8; TAR_BLOCK_SIZE]) -> Result<()> {
-    let stored = parse_tar_number(&header[148..156]).context("invalid checksum field in tar header")?;
-    let mut unsigned_sum = 0_u64;
-    let mut signed_sum = 0_i64;
-    for (index, &byte) in header.iter().enumerate() {
-        let effective = if (148..156).contains(&index) { b' ' } else { byte };
-        unsigned_sum += u64::from(effective);
-        signed_sum += i64::from(i8::from_ne_bytes([effective]));
-    }
-    let matches_unsigned = stored == unsigned_sum;
-    let matches_signed = u64::try_from(signed_sum).is_ok_and(|sum| sum == stored);
-    if !matches_unsigned && !matches_signed {
-        bail!("tar header checksum mismatch (stored {stored}, computed {unsigned_sum})");
-    }
-    Ok(())
-}
-
-fn parse_tar_number(field: &[u8]) -> Result<u64> {
-    if field.first().is_some_and(|first| first & 0x80 != 0) {
-        // GNU base-256 big-endian encoding.
-        let mut value = u64::from(field[0] & 0x7f);
-        for &byte in &field[1..] {
-            value = value.checked_shl(8).context("tar base-256 number overflow")? | u64::from(byte);
-        }
-        return Ok(value);
-    }
-
-    let trimmed = std::str::from_utf8(field)
-        .context("non-UTF-8 numeric field in tar header")?
-        .trim_matches(|ch: char| ch == '\0' || ch.is_ascii_whitespace());
-    if trimmed.is_empty() {
-        return Ok(0);
-    }
-    u64::from_str_radix(trimmed, 8).with_context(|| format!("invalid octal tar number `{trimmed}`"))
-}
-
-fn parse_ustar_path(header: &[u8; TAR_BLOCK_SIZE]) -> String {
-    let name = String::from_utf8_lossy(trim_trailing_nul(&header[..100]));
-    let prefix = String::from_utf8_lossy(trim_trailing_nul(&header[345..500]));
-    if prefix.is_empty() {
-        name.into_owned()
-    } else {
-        format!("{prefix}/{name}")
-    }
-}
-
-fn trim_trailing_nul(bytes: &[u8]) -> &[u8] {
-    match bytes.iter().position(|byte| *byte == 0) {
-        Some(pos) => &bytes[..pos],
-        None => bytes,
-    }
-}
-
-fn parse_pax_records(data: &[u8]) -> (Option<String>, Option<u64>) {
-    let mut path = None;
-    let mut size = None;
-    let mut cursor = data;
-
-    while !cursor.is_empty() {
-        let Some(space) = cursor.iter().position(|byte| *byte == b' ') else {
-            break;
-        };
-        let Ok(len_str) = std::str::from_utf8(&cursor[..space]) else {
-            break;
-        };
-        let Ok(record_len) = len_str.parse::<usize>() else {
-            break;
-        };
-        if record_len == 0 || record_len > cursor.len() || record_len <= space + 1 {
-            break;
-        }
-        let record = &cursor[space + 1..record_len];
-        let trimmed = record.strip_suffix(b"\n").unwrap_or(record);
-        if let Ok(kv) = std::str::from_utf8(trimmed)
-            && let Some((key, value)) = kv.split_once('=')
-        {
-            if key == "path" {
-                path = Some(value.to_owned());
-            } else if key == "size" {
-                size = value.parse::<u64>().ok();
-            }
-        }
-        cursor = &cursor[record_len..];
-    }
-
-    (path, size)
-}
-
 const fn tar_padding(size: u64) -> usize {
     let remainder = (size % TAR_BLOCK_SIZE as u64) as usize;
     if remainder == 0 { 0 } else { TAR_BLOCK_SIZE - remainder }
-}
-
-fn read_tar_payload(
-    reader: &mut impl Read,
-    size: u64,
-    padding: usize,
-    max_bytes: usize,
-    label: &str,
-) -> Result<Vec<u8>> {
-    let byte_len =
-        usize::try_from(size).with_context(|| format!("tar entry `{label}` size ({size}) overflows memory"))?;
-    if byte_len > max_bytes {
-        bail!("tar entry `{label}` ({byte_len} bytes) exceeds limit of {max_bytes} bytes");
-    }
-
-    let mut data = vec![0_u8; byte_len];
-    reader
-        .read_exact(&mut data)
-        .with_context(|| format!("truncated tar payload for `{label}`"))?;
-    if padding > 0 {
-        let mut discard = [0_u8; TAR_BLOCK_SIZE];
-        reader
-            .read_exact(&mut discard[..padding])
-            .with_context(|| format!("truncated tar padding for `{label}`"))?;
-    }
-    Ok(data)
-}
-
-fn skip_tar_payload(reader: &mut impl Read, size: u64, padding: usize) -> Result<()> {
-    let total = size
-        .checked_add(u64::try_from(padding).unwrap_or(0))
-        .context("tar skip length overflow")?;
-    let mut remaining = total;
-    let mut scratch = [0_u8; 8192];
-    while remaining > 0 {
-        let to_read = usize::try_from(remaining.min(scratch.len() as u64)).unwrap_or(scratch.len());
-        let read = reader
-            .read(&mut scratch[..to_read])
-            .context("failed while skipping tar payload")?;
-        if read == 0 {
-            bail!("unexpected EOF while skipping tar payload");
-        }
-        remaining -= u64::try_from(read).unwrap_or(0);
-    }
-    Ok(())
 }
 
 /// Validates that an archive entry path is relative and contains no traversal components.
@@ -607,8 +331,8 @@ pub(crate) fn sanitize_archive_path(raw: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ArchiveEntry, extract_tar_gz_named_files, extract_zip_named_files, sanitize_archive_path,
-        write_deterministic_tar_gz, write_deterministic_zip,
+        ArchiveEntry, decompress_gzip, extract_zip_matching_file, sanitize_archive_path, write_deterministic_tar_gz,
+        write_deterministic_zip,
     };
     use std::path::PathBuf;
 
@@ -618,23 +342,27 @@ mod tests {
         assert!(sanitize_archive_path("/etc/passwd").is_err());
         assert!(sanitize_archive_path("a/../../b").is_err());
         assert_eq!(
-            sanitize_archive_path("./bin/clash-verge-service").ok(),
-            Some(PathBuf::from("bin/clash-verge-service"))
+            sanitize_archive_path("./bin/clash-phoenix-service").ok(),
+            Some(PathBuf::from("bin/clash-phoenix-service"))
         );
     }
 
     #[test]
-    fn round_trips_deterministic_tar_gz_including_long_paths() -> anyhow::Result<()> {
+    fn writes_deterministic_tar_gz_including_long_paths() -> anyhow::Result<()> {
         let dir = std::env::temp_dir().join(format!("xtask-tar-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         let out_a = dir.join("a.tar.gz");
         let out_b = dir.join("b.tar.gz");
 
-        let long_dir = "a".repeat(120);
+        let long_dir = "a".repeat(160);
         let entries = vec![
-            ArchiveEntry::from_bytes(format!("{long_dir}/clash-verge-service"), b"service-bin".to_vec(), true),
             ArchiveEntry::from_bytes(
-                "pkg/clash-verge-service-install".to_owned(),
+                format!("{long_dir}/clash-phoenix-service"),
+                b"service-bin".to_vec(),
+                true,
+            ),
+            ArchiveEntry::from_bytes(
+                "pkg/clash-phoenix-service-install".to_owned(),
                 b"install-bin".to_vec(),
                 true,
             ),
@@ -647,15 +375,12 @@ mod tests {
         let bytes_b = std::fs::read(&out_b)?;
         assert_eq!(bytes_a, bytes_b, "tar.gz output must be deterministic");
 
-        let extracted = extract_tar_gz_named_files(
-            &bytes_a,
-            &[
-                "clash-verge-service".to_owned(),
-                "clash-verge-service-install".to_owned(),
-            ],
-        )?;
-        assert_eq!(extracted["clash-verge-service"], b"service-bin");
-        assert_eq!(extracted["clash-verge-service-install"], b"install-bin");
+        let tar = decompress_gzip(&bytes_a)?;
+        let pax = format!(" path={long_dir}/clash-phoenix-service\n");
+        assert!(tar.windows(pax.len()).any(|window| window == pax.as_bytes()));
+        for payload in [b"service-bin", b"install-bin"] {
+            assert!(tar.windows(payload.len()).any(|window| window == payload));
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
@@ -680,8 +405,8 @@ mod tests {
         let bytes_b = std::fs::read(&out_b)?;
         assert_eq!(bytes_a, bytes_b, "zip output must be deterministic");
 
-        let extracted = extract_zip_named_files(&bytes_a, &["Country.mmdb".to_owned()])?;
-        assert_eq!(extracted["Country.mmdb"], b"mmdb-bytes");
+        let extracted = extract_zip_matching_file(&bytes_a, "Country.mmdb", false)?;
+        assert_eq!(extracted, b"mmdb-bytes");
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())

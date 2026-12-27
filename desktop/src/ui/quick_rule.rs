@@ -21,7 +21,7 @@ use gpui_component::{
 use phoenix_mihomo::models::Connection;
 
 use super::{
-    format,
+    caption, format,
     kit::{self, Tone, button, column, muted, row, run},
     locale::t,
     style,
@@ -674,8 +674,11 @@ impl Render for QuickRule {
         let theme = cx.theme();
         let (border, background, foreground) = (theme.border, theme.background, theme.foreground);
 
+        let corners = caption::corners(cx);
         div()
             .size_full()
+            .rounded_tr(corners.top_right)
+            .rounded_br(corners.bottom_right)
             .min_w(px(600.))
             .min_h(px(500.))
             .flex()
@@ -697,6 +700,7 @@ impl Render for QuickRule {
                             .icon(IconName::ChevronLeft)
                             .tooltip(t!("shared.actions.cancel"))
                             .disabled(self.saving)
+                            .occlude()
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss(cx))),
                     )
                     .child(kit::heading(title)),
@@ -704,6 +708,8 @@ impl Render for QuickRule {
             .child(
                 div()
                     .id("quick-rule-scroll")
+                    // Scrolled content reaches under the top of the window that moves it.
+                    .occlude()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scrollbar()
