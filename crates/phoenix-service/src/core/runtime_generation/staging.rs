@@ -93,15 +93,15 @@ pub(super) fn plan_stage(previous: &RuntimeManifest, sources: &[AssetSource], re
         };
         let destination = source.asset.destination.clone();
         let recorded = previous.assets.get(&destination);
+        let core_updated = CORE_UPDATED_ASSETS.contains(&destination.as_str());
+        let copy_matches = source.mtime_ns.is_some() && source.runtime_copy == Some((source.len, source.mtime_ns));
         // A client syncing a core update back stamps its file like the runtime copy; rewriting
         // the same bytes would fail on a database the running core holds mapped.
-        let synced_back = CORE_UPDATED_ASSETS.contains(&destination.as_str())
-            && recorded.is_some_and(|recorded| recorded.source == identity.source)
-            && source.mtime_ns.is_some()
-            && source.runtime_copy == Some((source.len, source.mtime_ns));
-        if synced_back
-            || (source.runtime_copy.is_some() && recorded.is_some_and(|recorded| recorded.still_matches(&identity)))
-        {
+        let synced_back =
+            core_updated && copy_matches && recorded.is_some_and(|recorded| recorded.source == identity.source);
+        let unchanged = recorded.is_some_and(|recorded| recorded.still_matches(&identity))
+            && (copy_matches || (core_updated && source.runtime_copy.is_some()));
+        if synced_back || unchanged {
             plan.skipped.push(destination.clone());
         } else {
             plan.copies.push(PlannedCopy {
@@ -481,6 +481,33 @@ mod tests {
         assert!(plan.copies.is_empty(), "unchanged geo data must not be re-copied");
         assert_eq!(plan.skipped, ["geoip.metadb"]);
         assert!(plan.required_deletes.is_empty());
+    }
+
+    #[test]
+    fn a_core_updated_asset_keeps_the_runtime_copy_when_its_source_is_unchanged() {
+        let previous = manifest(&[("geoip.metadb", identity("/app/geoip.metadb", 60_000_000, 42))], &[]);
+        let mut source = asset_source("/app/geoip.metadb", "geoip.metadb", 60_000_000, 42);
+        source.runtime_copy = Some((60_000_001, Some(99)));
+
+        let plan = plan_stage(&previous, &[source], &[]);
+
+        assert!(
+            plan.copies.is_empty(),
+            "the core may have updated a mapped geo database"
+        );
+        assert_eq!(plan.skipped, ["geoip.metadb"]);
+    }
+
+    #[test]
+    fn a_modified_non_core_runtime_copy_is_refreshed() {
+        let previous = manifest(&[("providers/p.yaml", identity("/app/p.yaml", 128, 42))], &[]);
+        for (len, mtime) in [(127, 42), (128, 41)] {
+            let mut source = asset_source("/app/p.yaml", "providers/p.yaml", 128, 42);
+            source.runtime_copy = Some((len, Some(mtime)));
+            let plan = plan_stage(&previous, &[source], &[]);
+            assert_eq!(plan.copies.len(), 1);
+            assert!(plan.skipped.is_empty());
+        }
     }
 
     #[test]
