@@ -396,9 +396,9 @@ pub(super) fn declared_assets(declared: &[RuntimeAsset]) -> Result<BTreeMap<Stri
         let destination = destination_key(&validate_destination(&asset.destination)?)?;
         let key = destination_comparison_key(&destination);
         if let Some(previous) = assets.get(&key) {
-            // The desktop lists geosite.dat and GeoSite.dat if both open a file. On a case-sensitive volume those
-            // are two, and the core reads either.
-            if previous.destination != destination
+            // The desktop lists both geosite.dat and GeoSite.dat when they resolve to one source.
+            if previous.source == asset.source
+                && previous.destination != destination
                 && super::staging::CORE_UPDATED_ASSETS.contains(&previous.destination.as_str())
                 && super::staging::CORE_UPDATED_ASSETS.contains(&destination.as_str())
             {
@@ -611,9 +611,33 @@ pub(super) fn destination_key(destination: &Path) -> Result<String, ServiceError
     }
 }
 
+/// Whether names that differ only in case are one file on the volume of the runtime folders.
+pub(super) fn names_ignore_case() -> bool {
+    // macOS can be installed on a case-sensitive volume.
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+
+        static IGNORE_CASE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            crate::core::paths::service_paths()
+                .ok()
+                .and_then(|paths| std::ffi::CString::new(paths.persistent_state_dir().as_os_str().as_bytes()).ok())
+                // SAFETY: the path is a valid C string for the call.
+                .is_none_or(|path| unsafe {
+                    platform_lib::pathconf(path.as_ptr(), platform_lib::_PC_CASE_SENSITIVE) != 1
+                })
+        });
+        *IGNORE_CASE
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        cfg!(windows)
+    }
+}
+
 /// Preserve the declared spelling in the manifest and on disk, folding only for ownership checks.
 pub(super) fn destination_comparison_key(destination: &str) -> String {
-    if cfg!(any(windows, target_os = "macos")) {
+    if names_ignore_case() {
         destination.to_lowercase()
     } else {
         destination.to_owned()

@@ -440,7 +440,7 @@ static STAGING_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(test)]
 mod tests {
-    use super::super::assets::declared_assets;
+    use super::super::assets::{declared_assets, names_ignore_case};
     use super::*;
 
     fn identity(source: &str, len: u64, mtime_ns: u128) -> SourceIdentity {
@@ -675,7 +675,7 @@ mod tests {
             remote("Data/p.yaml", "https://one.example"),
             remote("data/P.yaml", "https://two.example"),
         ];
-        let collides = cfg!(any(windows, target_os = "macos"));
+        let collides = names_ignore_case();
         assert_eq!(declared_assets(&assets).is_err(), collides);
         assert_eq!(
             declared_remote_providers(&providers, &BTreeMap::new()).is_err(),
@@ -686,10 +686,10 @@ mod tests {
     }
 
     #[test]
-    fn geo_aliases_are_accepted_and_survive_manifest_cleanup() {
+    fn only_geo_aliases_of_one_file_are_combined_and_survive_manifest_cleanup() {
         let two_files =
             ["geosite.dat", "GeoSite.dat"].map(|name| asset_source(&format!("/app/{name}"), name, 1, 1).asset);
-        assert!(declared_assets(&two_files).is_ok());
+        assert_eq!(declared_assets(&two_files).is_err(), names_ignore_case());
 
         let assets = ["geosite.dat", "GeoSite.dat"].map(|name| asset_source("/app/geosite.dat", name, 10, 42).asset);
         let validated = declared_assets(&assets).unwrap();
@@ -699,10 +699,7 @@ mod tests {
             .collect();
         let previous = manifest(&[("GeoSite.dat", identity("/app/geosite.dat", 10, 42))], &[]);
         let plan = plan_stage(&previous, &sources, &[]);
-        assert_eq!(
-            plan.copies.len(),
-            if cfg!(any(windows, target_os = "macos")) { 1 } else { 2 }
-        );
+        assert_eq!(plan.copies.len(), if names_ignore_case() { 1 } else { 2 });
         assert!(plan.hygiene_deletes.is_empty());
     }
 

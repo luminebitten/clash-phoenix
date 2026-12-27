@@ -119,7 +119,7 @@ mod tests {
     use super::read_chunk;
     use crate::RuntimeFileOutcome;
 
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(windows)]
     #[test]
     fn a_coalesced_alias_uses_the_declared_spelling() {
         let names = std::collections::BTreeMap::from([("geosite.dat".to_owned(), ())]);
