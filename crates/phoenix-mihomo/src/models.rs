@@ -621,7 +621,13 @@ string_enum! {
         Fallback => "Fallback",
         URLTest => "URLTest",
         LoadBalance => "LoadBalance",
+        Smart => "Smart",
     }
+}
+
+/// Group types that accept a node choice through PUT /proxies/{name}.
+pub fn is_selectable_group_type(proxy_type: &str) -> bool {
+    matches!(proxy_type, "Selector" | "URLTest" | "Fallback")
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
