@@ -34,7 +34,23 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 
 Mihomo はアプリに同梱されている。「設定」>「Clashコア」から [Clash Rust](https://github.com/oxi-proxy/clash-rs) や [Meow](https://github.com/meow-rs/meow-rs)、さらに 3 つそれぞれのアルファ版をダウンロードして切り替えられる。Phoenix はまず新しいコアでプロファイルを検証する。コアがプロファイルを拒否した場合や起動に失敗した場合は、それまでのコアが動き続ける。
 
-対応する機能はコアごとに異なる。Mihomo で使えるプロファイルでも、Clash Rust や Meow が拒否または無視するノードの種類やオプションを含むことがある。
+迷ったら Mihomo のままでよい。プロファイルは Mihomo の形式で書かれ、対応するノードの種類も最も多い。Clash Rust では Tor と、サイトごとに最適なノードを学習する Smart グループが使える。Meow はルールと DNS 設定の対応が Clash Rust よりも Mihomo に近い。Windows の Meow は TUN を有効にした状態での起動に約 6 秒かかり、TUN のオンとオフを切り替えるたびに再起動する。
+
+| | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
+| --- | --- | --- | --- |
+| `ss`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria2`、`wireguard`、`socks5` | ✓ | ✓ | ✓ |
+| `http` | ✓ | – | ✓ |
+| `tuic` | ✓ | ✓（バージョン 5） | – |
+| `ssh` | ✓ | ✓ | – |
+| `snell` | ✓ | – | ✓（バージョン 3 以降） |
+| `ssr`、`hysteria`、`mieru` | ✓ | – | – |
+| `tor` | – | ✓（Windows ARM64 を除く） | – |
+| `smux`、ECH、VLESS の `encryption` | ✓ | – | ✓ |
+| DNS over QUIC、ドメインの検出（sniffer） | ✓ | – | ✓ |
+| Mihomo のルールの種類 | ✓ | 大部分 | ✓ |
+| Smart グループ | – | ✓ | – |
+
+どのコアも、知らない種類のノードを含むプロファイルは受け付けない。ノードの種類には対応していてもトランスポートに対応していない場合、Meow はプロファイルを拒否し、Clash Rust は読み込むがそのノードは接続できない。`network: http` と TLS を使う VLESS ノードは、Phoenix がこの 2 つのコアには HTTP/2 として渡す。sing-box のサーバーはこれを受け付ける。
 
 ## 広告ブロック
 

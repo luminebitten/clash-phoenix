@@ -34,7 +34,23 @@ v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri �
 
 Mihomo는 앱에 들어 있어요. 설정 > Clash 코어에서 [Clash Rust](https://github.com/oxi-proxy/clash-rs)나 [Meow](https://github.com/meow-rs/meow-rs), 그리고 세 코어 각각의 알파 버전을 내려받아 전환할 수 있어요. Phoenix는 먼저 새 코어로 프로필을 검사해요. 코어가 프로필을 거부하거나 시작하지 못하면 이전 코어가 계속 실행돼요.
 
-코어마다 지원하는 기능이 달라요. Mihomo가 받아들이는 프로필에도 Clash Rust나 Meow가 거부하거나 무시하는 노드 유형이나 옵션이 있을 수 있어요.
+잘 모르겠다면 Mihomo를 그대로 쓰세요. 프로필은 Mihomo 형식으로 작성되고, 지원하는 노드 유형도 가장 많아요. Clash Rust에서는 Tor와 사이트마다 가장 잘 되는 노드를 학습하는 Smart 그룹을 쓸 수 있어요. Meow는 규칙과 DNS 설정이 Clash Rust보다 Mihomo에 더 가까워요. Windows에서 Meow는 TUN을 켠 채로 시작하는 데 약 6초가 걸리고, TUN을 켜거나 끌 때마다 다시 시작돼요.
+
+| | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
+| --- | --- | --- | --- |
+| `ss`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria2`, `wireguard`, `socks5` | ✓ | ✓ | ✓ |
+| `http` | ✓ | – | ✓ |
+| `tuic` | ✓ | ✓ (버전 5) | – |
+| `ssh` | ✓ | ✓ | – |
+| `snell` | ✓ | – | ✓ (버전 3 이상) |
+| `ssr`, `hysteria`, `mieru` | ✓ | – | – |
+| `tor` | – | ✓ (Windows ARM64 제외) | – |
+| `smux`, ECH, VLESS `encryption` | ✓ | – | ✓ |
+| DNS over QUIC, 도메인 감지(sniffer) | ✓ | – | ✓ |
+| Mihomo의 규칙 유형 | ✓ | 대부분 | ✓ |
+| Smart 그룹 | – | ✓ | – |
+
+어느 코어도 모르는 노드 유형이 든 프로필은 받아들이지 않아요. 노드의 전송 방식만 지원하지 않는 경우에도 Meow는 프로필을 거부하고, Clash Rust는 프로필을 불러오지만 그 노드는 연결되지 않아요. `network: http`와 TLS를 쓰는 VLESS 노드는 Phoenix가 이 두 코어에 HTTP/2로 넘겨주고, sing-box 서버는 이를 받아들여요.
 
 ## 광고 차단
 

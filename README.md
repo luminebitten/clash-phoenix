@@ -34,7 +34,23 @@ You can paste share links (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `h
 
 Mihomo comes with the app. Under Settings > Clash Core you can download [Clash Rust](https://github.com/oxi-proxy/clash-rs) or [Meow](https://github.com/meow-rs/meow-rs) as well, or the alpha build of any of the three, and switch between them. Phoenix checks your profile with the new core first. If that core rejects it or fails to start, the previous one keeps running.
 
-The cores do not support the same things. A profile that Mihomo accepts can contain a node type or option that Clash Rust or Meow refuses or ignores.
+If you are not sure, stay with Mihomo. Profiles are written in its format, and it supports the most node types. Clash Rust adds Tor and Smart groups, which learn which node works best for each site. Meow follows Mihomo's rules and DNS settings more closely than Clash Rust does. On Windows, Meow takes about six seconds to start with TUN and restarts whenever you switch TUN on or off.
+
+| | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
+| --- | --- | --- | --- |
+| `ss`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria2`, `wireguard`, `socks5` | ✓ | ✓ | ✓ |
+| `http` | ✓ | – | ✓ |
+| `tuic` | ✓ | ✓ (version 5) | – |
+| `ssh` | ✓ | ✓ | – |
+| `snell` | ✓ | – | ✓ (version 3 and later) |
+| `ssr`, `hysteria`, `mieru` | ✓ | – | – |
+| `tor` | – | ✓ (except Windows ARM64) | – |
+| `smux`, ECH, VLESS `encryption` | ✓ | – | ✓ |
+| DNS over QUIC, domain sniffing | ✓ | – | ✓ |
+| Mihomo's rule types | ✓ | most | ✓ |
+| Smart groups | – | ✓ | – |
+
+None of them accepts a profile with a node type it does not know. If a core only lacks the transport of a node, Meow refuses the profile as well, while Clash Rust loads it and that node does not connect. Phoenix passes VLESS nodes with `network: http` and TLS to these two as HTTP/2, which sing-box servers accept.
 
 ## Ad blocking
 
