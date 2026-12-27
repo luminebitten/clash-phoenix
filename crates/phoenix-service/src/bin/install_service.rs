@@ -1051,12 +1051,19 @@ fn main() -> anyhow::Result<()> {
         wait_for_service_ready()?;
     }
     if options.upgrade_service {
-        migration::finish_upgrade()?;
+        if let Err(error) = migration::finish_upgrade() {
+            eprintln!("{error:#}");
+            // installer.nsi tells this apart, because only another run of it can finish the migration.
+            std::process::exit(MIGRATION_UNFINISHED_EXIT_CODE);
+        }
     } else {
         migration::part_with_shared_service();
     }
     Ok(())
 }
+
+#[cfg(windows)]
+const MIGRATION_UNFINISHED_EXIT_CODE: i32 = 3;
 
 #[cfg(windows)]
 fn stop_windows_service(service: &platform_lib::service::Service) -> anyhow::Result<()> {
