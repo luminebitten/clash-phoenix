@@ -76,8 +76,7 @@
     "restore": "元に戻す"
   },
   "editorModes": {
-    "visualization": "可視化",
-    "advanced": "詳細設定"
+    "visualization": "可視化"
   },
   "feedback": {
     "errors": {

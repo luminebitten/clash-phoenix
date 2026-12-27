@@ -224,7 +224,10 @@ impl ProfilesPage {
         match &mut self.active_view {
             ActiveView::List => {}
             ActiveView::CodeEditor(ed) => ed.doc.sync_pending(!ed.target.is_read_only(), window, cx),
-            ActiveView::SequenceEditor(seq) => seq.doc.sync_pending(false, window, cx),
+            ActiveView::SequenceEditor(seq) => {
+                seq.doc.sync_pending(false, window, cx);
+                seq.sync_group_inputs(window, cx);
+            }
         }
         if let Some(ProfilesModal::Form(form)) = self.modal.as_mut() {
             form.sync_pending(window, cx);

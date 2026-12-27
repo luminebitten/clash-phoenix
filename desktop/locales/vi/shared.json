@@ -76,8 +76,7 @@
     "restore": "Khôi phục"
   },
   "editorModes": {
-    "visualization": "Trực quan",
-    "advanced": "Nâng cao"
+    "visualization": "Trực quan"
   },
   "feedback": {
     "errors": {

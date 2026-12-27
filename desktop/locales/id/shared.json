@@ -76,8 +76,7 @@
     "restore": "Pulihkan"
   },
   "editorModes": {
-    "visualization": "Visualisasi",
-    "advanced": "Lanjutan"
+    "visualization": "Visualisasi"
   },
   "feedback": {
     "errors": {

@@ -3,13 +3,14 @@ use crate::ui::style;
 mod groups;
 mod rows;
 
+use phoenix_config_render::{GroupChange, SeqMap, use_seq};
 use phoenix_profile::subscription::share_links;
 
-use self::groups::{GroupForm, render_groups_builder};
+use self::groups::{GroupForm, render_groups};
 use self::rows::render_sequence_list_panel;
 use crate::config::rules::{RuleEdit, RuleMetadata};
 use crate::ui::search::{Filter, Search};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use gpui::{
     Anchor, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement as _, IntoElement as _,
@@ -23,7 +24,7 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _};
 use serde::{Deserialize, Serialize};
-use serde_yaml_ng::Value;
+use serde_yaml_ng::{Mapping, Value};
 
 use super::dialogs;
 use super::format::{validate_ip_cidr, validate_network, validate_port, validate_positive_integer};
@@ -313,8 +314,9 @@ struct RawSequenceYaml {
     prepend: Option<Vec<Value>>,
     append: Option<Vec<Value>>,
     delete: Option<Vec<Value>>,
+    change: Option<BTreeMap<String, GroupChange>>,
     #[serde(flatten)]
-    extra: serde_yaml_ng::Mapping,
+    extra: Mapping,
 }
 
 #[derive(Debug, Clone)]
@@ -331,7 +333,8 @@ struct SequenceLoadBundle {
     raw_yaml: String,
     parsed: Result<SequenceParts, String>,
     original_items: Vec<Value>,
-    base_policies: Vec<String>,
+    policies: Vec<String>,
+    nodes: Vec<Value>,
     rule_set_options: Vec<String>,
     sub_rule_options: Vec<String>,
     provider_options: Vec<String>,
@@ -356,8 +359,10 @@ pub(super) struct SequenceEditorState {
     pub(super) append: Vec<Value>,
     pub(super) delete: Vec<String>,
     pub(super) delete_set: HashSet<String>,
+    /// Changes to groups of the profile, by name.
+    change: BTreeMap<String, GroupChange>,
     metadata: RuleMetadata,
-    extra: serde_yaml_ng::Mapping,
+    extra: Mapping,
     disabled_set: HashSet<String>,
     note_rule: Option<String>,
     note_input: Entity<InputState>,
@@ -367,8 +372,6 @@ pub(super) struct SequenceEditorState {
     list_scroll: UniformListScrollHandle,
     /// The row that keyboard commands act on, as an index into `visible_rows`.
     cursor: Option<usize>,
-    /// Names from the other profile files. Group editing adds its own entries to these.
-    base_policies: Vec<String>,
     pub(super) policy_options: Vec<String>,
     pub(super) rule_set_options: Vec<String>,
     sub_rule_options: Vec<String>,
@@ -396,7 +399,14 @@ impl SequenceEditorState {
     }
 
     fn serialize_visual_yaml(&self) -> anyhow::Result<String> {
-        serialize_sequence(&self.prepend, &self.append, &self.delete, &self.metadata, &self.extra)
+        serialize_sequence(
+            &self.prepend,
+            &self.append,
+            &self.delete,
+            &self.change,
+            &self.metadata,
+            &self.extra,
+        )
     }
 
     fn recompute_visual_dirty(&mut self) {
@@ -405,29 +415,12 @@ impl SequenceEditorState {
                 self.prepend != saved.prepend
                     || self.append != saved.append
                     || self.delete != saved.delete
+                    || self.change != saved.change
                     || self.metadata != saved.metadata
                     || self.extra != saved.extra
             }
             None => true,
         });
-    }
-
-    /// Group options follow the visual list, so added groups are offered and deleted ones are not.
-    fn rebuild_policies(&mut self) {
-        let mut policies: Vec<String> = BUILTIN_POLICIES.map(str::to_owned).into();
-        if self.target.kind == SequenceKind::Groups {
-            let kept = self
-                .original_items
-                .iter()
-                .filter(|item| item_name(item).is_some_and(|name| !self.delete_set.contains(name)));
-            let groups = self.prepend.iter().chain(kept).chain(&self.append);
-            policies.extend(groups.filter_map(item_name).map(str::to_owned));
-        }
-        policies.extend(self.base_policies.iter().cloned());
-        let mut seen = HashSet::new();
-        policies.retain(|name| seen.insert(name.clone()));
-        self.group.rebuild_matches(&policies);
-        self.policy_options = policies;
     }
 
     fn apply_parts(&mut self, parts: SequenceParts) {
@@ -441,18 +434,18 @@ impl SequenceEditorState {
         self.prepend = parts.prepend;
         self.append = parts.append;
         self.delete = parts.delete;
+        self.change = parts.change;
         self.metadata = parts.metadata;
         self.extra = parts.extra;
         self.note_rule = None;
         self.rebuild_visible_rows();
-        self.rebuild_policies();
+        self.group.selected = None;
+        self.refresh_groups();
     }
 
     fn mark_visual_changed(&mut self) {
         self.rebuild_visible_rows();
-        if self.target.kind == SequenceKind::Groups {
-            self.rebuild_policies();
-        }
+        self.refresh_groups();
         self.recompute_visual_dirty();
         self.doc.session.error = None;
     }
@@ -481,23 +474,27 @@ fn serialize_sequence(
     prepend: &[Value],
     append: &[Value],
     delete: &[String],
+    change: &BTreeMap<String, GroupChange>,
     metadata: &RuleMetadata,
-    extra: &serde_yaml_ng::Mapping,
+    extra: &Mapping,
 ) -> anyhow::Result<String> {
     #[derive(Serialize)]
     struct Output<'a> {
         prepend: &'a [Value],
         append: &'a [Value],
         delete: &'a [String],
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        change: &'a BTreeMap<String, GroupChange>,
         #[serde(flatten)]
         metadata: &'a RuleMetadata,
         #[serde(flatten)]
-        extra: &'a serde_yaml_ng::Mapping,
+        extra: &'a Mapping,
     }
     Ok(serde_yaml_ng::to_string(&Output {
         prepend,
         append,
         delete,
+        change,
         metadata,
         extra,
     })?)
@@ -530,8 +527,9 @@ struct SequenceParts {
     prepend: Vec<Value>,
     append: Vec<Value>,
     delete: Vec<String>,
+    change: BTreeMap<String, GroupChange>,
     metadata: RuleMetadata,
-    extra: serde_yaml_ng::Mapping,
+    extra: Mapping,
 }
 
 fn parse_sequence_yaml(raw: &str) -> Result<SequenceParts, String> {
@@ -550,6 +548,7 @@ fn parse_sequence_yaml(raw: &str) -> Result<SequenceParts, String> {
         prepend: items(parsed.prepend),
         append: items(parsed.append),
         delete: normalize_delete_values(parsed.delete.unwrap_or_default()),
+        change: parsed.change.unwrap_or_default(),
         metadata: RuleMetadata::take(&mut parsed.extra).map_err(|err| err.to_string())?,
         extra: parsed.extra,
     })
@@ -615,6 +614,22 @@ fn mapping_keys(doc: &Value, key: &str) -> Vec<String> {
         .map_or_default(|sub| sub.keys().filter_map(Value::as_str).map(str::to_owned).collect())
 }
 
+/// The groups and nodes of a profile after its own nodes were added, which also puts them into a group.
+fn groups_and_nodes(profile: &Value, proxies: Value) -> (Vec<Value>, Vec<Value>) {
+    let lists = ["proxies", "proxy-groups"].map(|key| (key.into(), mapping_seq(profile, key).into()));
+    let mut profile = Mapping::from_iter(lists);
+    // Like the core's configuration, this goes without a file that cannot be read.
+    if let Ok(proxies) = serde_yaml_ng::from_value::<SeqMap>(proxies) {
+        profile = use_seq(proxies, profile, "proxies");
+    }
+    let profile = Value::from(profile);
+    let mut nodes = mapping_seq(&profile, "proxies");
+    for node in nodes.iter_mut().filter_map(Value::as_mapping_mut) {
+        node.retain(|key, _| key == "name" || key == "type");
+    }
+    (mapping_seq(&profile, "proxy-groups"), nodes)
+}
+
 async fn read_optional_yaml(uid: Option<&str>) -> Value {
     let Some(uid) = uid.filter(|u| !u.is_empty()) else {
         return Value::Null;
@@ -638,18 +653,25 @@ async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<Sequence
         read_optional_yaml(Some("Merge").filter(|uid| verge.applies_extension(uid))),
     );
 
-    let original_items = match target.kind {
-        SequenceKind::Rules => mapping_seq(&profile_doc, "rules"),
-        SequenceKind::Proxies => mapping_seq(&profile_doc, "proxies"),
-        SequenceKind::Groups => mapping_seq(&profile_doc, "proxy-groups"),
+    let (original_items, nodes) = match target.kind {
+        SequenceKind::Rules => (mapping_seq(&profile_doc, "rules"), Vec::new()),
+        SequenceKind::Proxies => (mapping_seq(&profile_doc, "proxies"), Vec::new()),
+        SequenceKind::Groups => groups_and_nodes(&profile_doc, proxies_doc),
     };
 
-    // Groups are derived from the list being edited, so only their possible members are read here.
-    let base_policies = match target.kind {
-        SequenceKind::Rules => merged_names(&mapping_seq(&profile_doc, "proxy-groups"), &groups_doc),
-        SequenceKind::Groups => merged_names(&mapping_seq(&profile_doc, "proxies"), &proxies_doc),
-        SequenceKind::Proxies => Vec::new(),
+    let policies = if target.kind == SequenceKind::Rules {
+        let groups = merged_names(&mapping_seq(&profile_doc, "proxy-groups"), &groups_doc);
+        let mut seen = HashSet::new();
+        BUILTIN_POLICIES
+            .map(str::to_owned)
+            .into_iter()
+            .chain(groups)
+            .filter(|name| seen.insert(name.clone()))
+            .collect()
+    } else {
+        Vec::new()
     };
+
     let defined = |key: &str| {
         let mut names: Vec<String> = Vec::new();
         for name in [&profile_doc, &merge_doc, &global_merge_doc]
@@ -672,7 +694,8 @@ async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<Sequence
         raw_yaml,
         parsed,
         original_items,
-        base_policies,
+        policies,
+        nodes,
         rule_set_options: defined("rule-providers"),
         sub_rule_options: defined("sub-rules"),
         provider_options: defined("proxy-providers"),
@@ -695,6 +718,7 @@ impl ProfilesPage {
             if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
                 seq.filter = filter.clone();
                 seq.rebuild_visible_rows();
+                seq.refresh_groups();
                 cx.notify();
             }
         });
@@ -734,8 +758,9 @@ impl ProfilesPage {
             append: Vec::new(),
             delete: Vec::new(),
             delete_set: HashSet::new(),
+            change: BTreeMap::new(),
             metadata: RuleMetadata::default(),
-            extra: serde_yaml_ng::Mapping::new(),
+            extra: Mapping::new(),
             disabled_set: HashSet::new(),
             note_rule: None,
             note_input,
@@ -745,7 +770,6 @@ impl ProfilesPage {
             list_focus: cx.focus_handle().tab_stop(true),
             list_scroll: UniformListScrollHandle::new(),
             cursor: None,
-            base_policies: Vec::new(),
             policy_options: Vec::new(),
             rule_set_options: Vec::new(),
             sub_rule_options: Vec::new(),
@@ -770,7 +794,8 @@ impl ProfilesPage {
             .load(cx, load_sequence_bundle(seq.target.clone()), |view, bundle| {
                 if let ActiveView::SequenceEditor(seq) = view {
                     seq.original_items = bundle.original_items;
-                    seq.base_policies = bundle.base_policies;
+                    seq.policy_options = bundle.policies;
+                    seq.group.nodes = bundle.nodes;
                     seq.rule_set_options = bundle.rule_set_options;
                     seq.rule_sub_rule = bundle.sub_rule_options.first().cloned().unwrap_or_default();
                     seq.sub_rule_options = bundle.sub_rule_options;
@@ -967,7 +992,7 @@ fn parse_proxies(raw: &str) -> Result<(Vec<Value>, usize), String> {
 pub(super) fn render_sequence_editor(seq: &SequenceEditorState, window: &Window, cx: &Context<ProfilesPage>) -> Div {
     let theme = cx.theme();
     let mode_label = if seq.visual_mode {
-        t!("shared.editorModes.advanced")
+        "YAML".into()
     } else {
         t!("shared.editorModes.visualization")
     };
@@ -1052,12 +1077,12 @@ pub(super) fn render_sequence_editor(seq: &SequenceEditorState, window: &Window,
 }
 
 fn render_visual_split(seq: &SequenceEditorState, window: &Window, cx: &Context<ProfilesPage>) -> Div {
+    let narrow = crate::ui::caption::viewport(window).width < px(760.);
     let builder_panel = match seq.target.kind {
         SequenceKind::Rules => render_rules_builder(seq, cx),
         SequenceKind::Proxies => render_proxies_builder(seq, cx),
-        SequenceKind::Groups => render_groups_builder(seq, cx),
+        SequenceKind::Groups => return render_groups(seq, narrow, cx),
     };
-    let narrow = crate::ui::caption::viewport(window).width < px(760.);
     if narrow {
         let total = seq.prepend.len() + seq.original_items.len() + seq.append.len();
         let mut tabs = dialogs::segments(cx);
@@ -1369,7 +1394,7 @@ mod tests {
     #[test]
     fn visual_round_trip_preserves_rule_metadata() -> Result<(), String> {
         let parts = parse_sequence_yaml(
-            "prepend: ['MATCH,DIRECT']\nappend: ['MATCH,REJECT']\nnotes: {'MATCH,DIRECT': hi}\ndisabled: ['MATCH,REJECT']\nfuture: [1, 2]",
+            "prepend: ['MATCH,DIRECT']\nappend: ['MATCH,REJECT']\nchange: {Proxy: {add: [Mine]}}\nnotes: {'MATCH,DIRECT': hi}\ndisabled: ['MATCH,REJECT']\nfuture: [1, 2]",
         )?;
         assert_eq!(parts.metadata.notes["MATCH,DIRECT"], "hi");
         assert_eq!(parts.metadata.disabled, ["MATCH,REJECT"]);
@@ -1377,6 +1402,7 @@ mod tests {
             &parts.prepend,
             &parts.append,
             &parts.delete,
+            &parts.change,
             &parts.metadata,
             &parts.extra,
         )
@@ -1414,6 +1440,21 @@ mod tests {
         for raw in ["", "just text", "[]", "- {type: direct}", "- A"] {
             assert!(parse_proxies(raw).is_err(), "{raw}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn groups_are_edited_with_the_nodes_that_were_added_to_the_profile() -> serde_yaml_ng::Result<()> {
+        let profile = serde_yaml_ng::from_str(
+            "{proxies: [{name: A, type: ss, port: 1}, {name: B, type: ss}], proxy-groups: [{name: Proxy, type: select, proxies: [A, B]}]}",
+        )?;
+        let proxies = serde_yaml_ng::from_str("{prepend: [{name: Mine, type: vless}], append: [], delete: [B]}")?;
+        let (groups, nodes) = groups_and_nodes(&profile, proxies);
+        let expected: Vec<Value> = serde_yaml_ng::from_str("[{name: Mine, type: vless}, {name: A, type: ss}]")?;
+        assert_eq!(nodes, expected);
+        let mut members: Vec<_> = mapping_seq(&groups[0], "proxies");
+        members.sort_by_key(|name| name.as_str().map(str::to_owned));
+        assert_eq!(members, ["A", "Mine"].map(Value::from));
         Ok(())
     }
 

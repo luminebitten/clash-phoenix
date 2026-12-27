@@ -298,7 +298,7 @@ impl Config {
         }
         let written_tun = config.get("tun").cloned();
         let core = Self::verge().await.latest_arc().get_valid_clash_core();
-        adapt_to_core(&mut config, core.family().dialect());
+        adapt_to_core(&mut config, core.family().dialect())?;
 
         Ok(IRuntime {
             config: Some(config),

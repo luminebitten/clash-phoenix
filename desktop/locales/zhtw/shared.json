@@ -76,8 +76,7 @@
     "restore": "還原"
   },
   "editorModes": {
-    "visualization": "視覺化",
-    "advanced": "進階"
+    "visualization": "視覺化"
   },
   "feedback": {
     "errors": {

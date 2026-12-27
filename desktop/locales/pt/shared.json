@@ -76,8 +76,7 @@
     "restore": "Restaurar"
   },
   "editorModes": {
-    "visualization": "Visualização",
-    "advanced": "Avançado"
+    "visualization": "Visualização"
   },
   "feedback": {
     "errors": {
