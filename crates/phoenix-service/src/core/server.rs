@@ -178,16 +178,33 @@ impl OwnerProxyTransition for StartOwnerTransition<'_> {
     }
 
     async fn apply_new_proxy(&mut self) -> AnyResult<ProxyApplyOutcome> {
-        apply_service_proxy_or_direct(self.macos_proxy).await
+        match apply_service_proxy_or_direct(self.macos_proxy).await {
+            Ok(outcome) => Ok(outcome),
+            Err(error) => self.rollback_commit_failure(error).await,
+        }
     }
 }
 
 impl StartOwnerTransition<'_> {
+    async fn record_start_result(
+        &mut self,
+        mut active: ActiveOwnerState,
+        proxy_outcome: ProxyApplyOutcome,
+    ) -> AnyResult<StartClashResult> {
+        if let Err(error) = persist_start_result(&mut active, proxy_outcome.clone()).await {
+            return self.rollback_commit_failure(error).await;
+        }
+        Ok(StartClashResult {
+            session: OwnerSessionHandle {
+                generation: active.generation,
+            },
+            proxy_outcome,
+        })
+    }
+
     async fn rollback_commit_failure<T>(&mut self, error: anyhow::Error) -> AnyResult<T> {
         if let Err(rollback_error) = rollback_started_owner(self.owner, self.handler_deadline).await {
-            return Err(anyhow!(
-                "{error:#}; failed to roll back uncommitted owner core: {rollback_error:#}"
-            ));
+            return Err(anyhow!("{error:#}; failed to roll back owner core: {rollback_error:#}"));
         }
         // The generation is durable, so rolling back ownership has no disk changes to undo.
         self.prepared_runtime.take();
@@ -746,21 +763,17 @@ fn create_ipc_router() -> Result<Router> {
                     request_hash,
                     macos_proxy: start_request.macos_proxy.as_ref(),
                 };
-                let (mut active, proxy_outcome) = match owner_proxy_transition(&mut transition).await {
+                let (active, proxy_outcome) = match owner_proxy_transition(&mut transition).await {
                     Ok(result) => result,
                     Err(error) => return service_error(error),
                 };
-                info!("Core started successfully");
-                let result = StartClashResult {
-                    session: OwnerSessionHandle {
-                        generation: active.generation,
-                    },
-                    proxy_outcome,
-                };
-                if let Err(error) = persist_start_result(&mut active, result.proxy_outcome.clone()).await {
-                    return service_unavailable(format!("Failed to record Start result: {error:#}"));
+                match transition.record_start_result(active, proxy_outcome).await {
+                    Ok(result) => {
+                        info!("Core started successfully");
+                        ok_json(result)
+                    }
+                    Err(error) => service_unavailable(format!("Failed to record Start result: {error:#}")),
                 }
-                ok_json(result)
             })
             .await
         })
@@ -1190,6 +1203,37 @@ mod owner_lifecycle_tests {
             identity: OwnerIdentity::Unix { uid, gid: 20 },
             app_data_root: std::env::temp_dir(),
         }
+    }
+
+    #[cfg(feature = "test")]
+    #[tokio::test]
+    #[serial]
+    async fn failed_start_result_commit_rolls_back_running_intent() -> anyhow::Result<()> {
+        let owner = owner(96_003);
+        let token = "63".repeat(32);
+        super::persist_owner_core_started(&owner, &crate::ClashConfig::default()).await?;
+        let active = commit_active_owner_session(&owner, &token).await?;
+        let mut transition = super::StartOwnerTransition {
+            handler_deadline: std::time::Instant::now() + super::IPC_HANDLER_TIMEOUT,
+            previous_owner: None,
+            owner: &owner,
+            prepared_runtime: None,
+            proposed_session_token: &token,
+            request_hash: String::new(),
+            macos_proxy: None,
+        };
+        clear_active_owner().await?;
+        let error = transition
+            .record_start_result(active, ProxyApplyOutcome::NotRequested)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("active owner disappeared"));
+        assert!(
+            !crate::load_owner_desired_state(&owner.key)
+                .await?
+                .core_should_be_running
+        );
+        Ok(())
     }
 
     struct RecordingTransition {
