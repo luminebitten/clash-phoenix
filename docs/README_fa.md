@@ -14,7 +14,7 @@
   <img src="fa/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Clash Phoenix یک کلاینت دسکتاپ بومی برای Mihomo است که با Rust و GPUI نوشته شده. این یک پروژهٔ مستقل است، اما همچنان همان فرمت‌های کانفیگ و پروفایل Clash Verge را می‌خواند تا بتوانید پروفایل‌هایتان را منتقل کنید.
+Clash Phoenix یک کلاینت دسکتاپ بومی برای Mihomo، Clash Rust و Meow است که با Rust و GPUI نوشته شده. این یک پروژهٔ مستقل است، اما همچنان همان فرمت‌های کانفیگ و پروفایل Clash Verge را می‌خواند تا بتوانید پروفایل‌هایتان را منتقل کنید.
 
 در نسخهٔ v2.6.1 روی یک سیستم Windows 11 (با RTX 4070 SUPER) در مقایسه با بیلد Tauri از Clash Verge Rev اندازه گرفتم: صفحهٔ Home در 220 ms در برابر 577 ms آمادهٔ استفاده می‌شود و حدود 81 MiB در برابر 263 MiB رم مصرف می‌کند. یک لیست با 100k قانون هم در 345 ms در برابر 1,015 ms نمایش داده می‌شود. البته این فقط روی یک سیستم بوده؛ روش تست در [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md) آمده است.
 
@@ -29,6 +29,8 @@ Clash Phoenix یک کلاینت دسکتاپ بومی برای Mihomo است ک�
 می‌توانید لینک‌های اشتراک‌گذاری (`ss`، `ssr`، `vmess`، `vless`، `trojan`، `anytls`، `hysteria`، `hysteria2`، `tuic`، `wireguard`، `http`، `socks`) یا یک لیست Base64 را در یک پروفایل موجود یا جدید پیست کنید. لینک‌های سابسکریپشن وب همچنان به‌عنوان اشتراک ایمپورت می‌شوند. یک پروفایل جدید می‌تواند قوانین، ارائه‌دهندگان قوانین و گروه‌های پروکسی یک پروفایل دیگر را کپی کند و گروه‌های کپی‌شده از گره‌های پروفایل جدید استفاده می‌کنند. گره‌های اضافه‌شده پس از به‌روزرسانی اشتراک هم باقی می‌مانند، در بخش «ویرایش پروکسی‌ها» نمایش داده می‌شوند و فایل‌های YAML محلی را، از جمله کامنت‌ها، دست‌نخورده نگه می‌دارند.
 
 ## انتخاب هسته
+
+![پنجرهٔ هسته Clash با Mihomo در حال اجرا و Clash Rust و Meow دانلودشده](fa/cores.png)
 
 Mihomo همراه برنامه نصب می‌شود. در تنظیمات > هسته Clash می‌توانید [Clash Rust](https://github.com/oxi-proxy/clash-rs) یا [Meow](https://github.com/meow-rs/meow-rs) یا نسخهٔ آلفای هر یک از این سه هسته را هم دانلود کنید و بین آن‌ها جابه‌جا شوید. Phoenix ابتدا پروفایل شما را با هستهٔ جدید بررسی می‌کند. اگر آن هسته پروفایل را نپذیرد یا اجرا نشود، هستهٔ قبلی به کار ادامه می‌دهد.
 
@@ -85,6 +87,6 @@ cargo xtask package
 
 ## منابع و قدردانی
 
-شروع‌شده از [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) در کامیت [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). از [Mihomo](https://github.com/MetaCubeX/mihomo)، [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)، [GPUI](https://github.com/zed-industries/gpui)، [GPUI Component](https://github.com/longbridge/gpui-component) و [Maple Mono](https://github.com/subframe7536/maple-font) استفاده می‌کند. تم‌های داخلی از پالت رنگ [Rosé Pine](https://rosepinetheme.com/en/palette/) و چند پالت دیگر استفاده می‌کنند. همهٔ منابع، همراه با متن کامل مجوزها و قدردانی‌ها، در [docs/NOTICE.md](NOTICE.md) آمده‌اند.
+شروع‌شده از [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) در کامیت [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). از [Mihomo](https://github.com/MetaCubeX/mihomo)، [Clash Rust](https://github.com/oxi-proxy/clash-rs)، [Meow](https://github.com/meow-rs/meow-rs)، [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)، [GPUI](https://github.com/zed-industries/gpui)، [GPUI Component](https://github.com/longbridge/gpui-component) و [Maple Mono](https://github.com/subframe7536/maple-font) استفاده می‌کند. تم‌های داخلی از پالت رنگ [Rosé Pine](https://rosepinetheme.com/en/palette/) و چند پالت دیگر استفاده می‌کنند. همهٔ منابع، همراه با متن کامل مجوزها و قدردانی‌ها، در [docs/NOTICE.md](NOTICE.md) آمده‌اند.
 
 [حریم خصوصی](../PRIVACY.md) · [مشارکت](../CONTRIBUTING.md) · [تغییرات](../Changelog.md) · [GPL-3.0](../LICENSE)

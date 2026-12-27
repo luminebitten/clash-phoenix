@@ -14,7 +14,7 @@
   <img src="ja/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Clash Phoenix は Rust と GPUI で書いた Mihomo 向けのネイティブデスクトップクライアント。独立したプロジェクトだが、設定やプロファイルの形式は Clash Verge と同じものを読めるので、そのまま移行できる。
+Clash Phoenix は Rust と GPUI で書いた Mihomo、Clash Rust、Meow 向けのネイティブデスクトップクライアント。独立したプロジェクトだが、設定やプロファイルの形式は Clash Verge と同じものを読めるので、そのまま移行できる。
 
 v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tauri 版と比べたところ、ホームが操作できるようになるまで 220 ms 対 577 ms、メモリ使用量は約 81 MiB 対 263 MiB。10万件のルール一覧が表示されるまでは 345 ms 対 1,015 ms だった。あくまで 1 台での実測で、計測方法は [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md) にまとめてある。
 
@@ -30,9 +30,11 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 
 ## コアの選択
 
-Mihomo はアプリに同梱されています。「設定」>「Clashコア」から [Clash Rust](https://github.com/oxi-proxy/clash-rs) や [Meow](https://github.com/meow-rs/meow-rs)、さらに 3 つそれぞれのアルファ版をダウンロードして切り替えられます。Phoenix はまず新しいコアでプロファイルを検証します。コアがプロファイルを拒否した場合や起動に失敗した場合は、それまでのコアが動き続けます。
+![Mihomo が動作中で、Clash Rust と Meow をダウンロード済みの「Clashコア」ダイアログ](ja/cores.png)
 
-対応する機能はコアごとに異なります。Mihomo で使えるプロファイルでも、Clash Rust や Meow が拒否または無視するノードの種類やオプションを含むことがあります。
+Mihomo はアプリに同梱されている。「設定」>「Clashコア」から [Clash Rust](https://github.com/oxi-proxy/clash-rs) や [Meow](https://github.com/meow-rs/meow-rs)、さらに 3 つそれぞれのアルファ版をダウンロードして切り替えられる。Phoenix はまず新しいコアでプロファイルを検証する。コアがプロファイルを拒否した場合や起動に失敗した場合は、それまでのコアが動き続ける。
+
+対応する機能はコアごとに異なる。Mihomo で使えるプロファイルでも、Clash Rust や Meow が拒否または無視するノードの種類やオプションを含むことがある。
 
 ## 広告ブロック
 
@@ -85,6 +87,6 @@ cargo xtask package
 
 ## クレジット
 
-[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) の [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c) を出発点としている。[Mihomo](https://github.com/MetaCubeX/mihomo)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component)、[Maple Mono](https://github.com/subframe7536/maple-font) を使用している。組み込みテーマには [Rosé Pine](https://rosepinetheme.com/en/palette/) などのパレットを使っている。すべての出典とライセンス、クレジットの詳細は [docs/NOTICE.md](NOTICE.md) を参照。
+[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) の [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c) を出発点としている。[Mihomo](https://github.com/MetaCubeX/mihomo)、[Clash Rust](https://github.com/oxi-proxy/clash-rs)、[Meow](https://github.com/meow-rs/meow-rs)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component)、[Maple Mono](https://github.com/subframe7536/maple-font) を使用している。組み込みテーマには [Rosé Pine](https://rosepinetheme.com/en/palette/) などのパレットを使っている。すべての出典とライセンス、クレジットの詳細は [docs/NOTICE.md](NOTICE.md) を参照。
 
 [プライバシー](../PRIVACY.md) · [コントリビューション](../CONTRIBUTING.md) · [変更履歴](../Changelog.md) · [GPL-3.0](../LICENSE)

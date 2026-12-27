@@ -14,7 +14,7 @@
   <img src="zh/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是个独立项目，配置和订阅格式依然兼容 Clash Verge，可以直接把原来的订阅迁过来。
+Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo、Clash Rust 和 Meow 原生桌面客户端。这是个独立项目，配置和订阅格式依然兼容 Clash Verge，可以直接把原来的订阅迁过来。
 
 在 v2.6.1 上用一台 Windows 11 机器（RTX 4070 SUPER）和 Clash Verge Rev 的 Tauri 版对比测过：首页到可操作是 220 ms 对 577 ms，内存占用大概 81 MiB 对 263 MiB；10 万条规则列表显示出来是 345 ms 对 1,015 ms。这只是单机数据，测法写在 [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md)。
 
@@ -29,6 +29,8 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是�
 可以把分享链接（`ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`、`hysteria2`、`tuic`、`wireguard`、`http`、`socks`）或 Base64 列表粘贴到已有订阅或新建订阅里。网页订阅链接还是照常按订阅导入。新建订阅时可以复制另一个订阅的规则、规则集和代理组，复制过来的代理组会自动用上新订阅里的节点。添加的节点在更新订阅后不会丢，会出现在「编辑节点」里，也不会改动本地 YAML 文件（注释也会原样保留）。
 
 ## 选择内核
+
+![「Clash 内核」对话框，Mihomo 正在运行，Clash Rust 和 Meow 已下载](zh/cores.png)
 
 应用自带 Mihomo。在「设置」>「Clash 内核」中还可以下载 [Clash Rust](https://github.com/oxi-proxy/clash-rs) 或 [Meow](https://github.com/meow-rs/meow-rs)，以及这三种内核各自的 Alpha 版本，并随时切换。Phoenix 会先用新内核检查当前配置；如果新内核不接受该配置或无法启动，原来的内核会继续运行。
 
@@ -85,6 +87,6 @@ cargo xtask package
 
 ## 致谢
 
-起步于 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) 的 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)。用到了 [Mihomo](https://github.com/MetaCubeX/mihomo)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component) 和 [Maple Mono](https://github.com/subframe7536/maple-font)。内置主题使用了 [Rosé Pine](https://rosepinetheme.com/en/palette/) 等配色。所有来源以及完整的许可和署名说明见 [docs/NOTICE.md](NOTICE.md)。
+起步于 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) 的 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)。用到了 [Mihomo](https://github.com/MetaCubeX/mihomo)、[Clash Rust](https://github.com/oxi-proxy/clash-rs)、[Meow](https://github.com/meow-rs/meow-rs)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component) 和 [Maple Mono](https://github.com/subframe7536/maple-font)。内置主题使用了 [Rosé Pine](https://rosepinetheme.com/en/palette/) 等配色。所有来源以及完整的许可和署名说明见 [docs/NOTICE.md](NOTICE.md)。
 
 [隐私说明](../PRIVACY.md) · [参与贡献](../CONTRIBUTING.md) · [更新日志](../Changelog.md) · [GPL-3.0](../LICENSE)

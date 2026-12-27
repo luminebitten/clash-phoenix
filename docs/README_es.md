@@ -14,7 +14,7 @@
   <img src="es/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Clash Phoenix es un cliente de escritorio nativo para Mihomo escrito en Rust y GPUI. Es un proyecto propio y sigue leyendo los mismos formatos de configuración y perfiles que Clash Verge, así que puedes traer tus perfiles.
+Clash Phoenix es un cliente de escritorio nativo para Mihomo, Clash Rust y Meow, escrito en Rust y GPUI. Es un proyecto propio y sigue leyendo los mismos formatos de configuración y perfiles que Clash Verge, así que puedes traer tus perfiles.
 
 Medido en la v2.6.1 en un equipo con Windows 11 (RTX 4070 SUPER) frente a la compilación en Tauri de Clash Verge Rev: Hogar queda lista en 220 ms frente a 577 ms y usa unos 81 MiB frente a 263 MiB de memoria. Una lista de 100k reglas aparece en 345 ms frente a 1,015 ms. Eso es solo en una máquina; el método está en [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md).
 
@@ -29,6 +29,8 @@ El selector de temas tiene 22 temas predefinidos con búsqueda y control por tec
 Puedes pegar enlaces compartidos (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) o una lista en Base64 en un perfil existente o en uno nuevo. Las URL de suscripción web se siguen importando como suscripciones. Un perfil nuevo puede copiar las reglas, los proveedores de reglas y los grupos de proxy de otro perfil, y los grupos copiados usan los nodos del perfil nuevo. Los nodos añadidos sobreviven a las actualizaciones de la suscripción, aparecen en Editar nodos y dejan intactos los archivos YAML locales, comentarios incluidos.
 
 ## Elegir un núcleo
+
+![El cuadro de diálogo Núcleo de Clash con Mihomo en ejecución y Clash Rust y Meow descargados](es/cores.png)
 
 Mihomo viene incluido en la aplicación. En Ajustes > Núcleo de Clash también puedes descargar [Clash Rust](https://github.com/oxi-proxy/clash-rs) o [Meow](https://github.com/meow-rs/meow-rs), o la versión alfa de cualquiera de los tres, y cambiar entre ellos. Phoenix comprueba antes tu perfil con el núcleo nuevo. Si ese núcleo lo rechaza o no arranca, sigue funcionando el anterior.
 
@@ -85,6 +87,6 @@ Al subir una etiqueta de versión, GitHub Actions compila y publica todos los de
 
 ## Créditos
 
-Partió de [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) en el commit [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Usa [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) y [Maple Mono](https://github.com/subframe7536/maple-font). Los temas integrados usan la paleta de [Rosé Pine](https://rosepinetheme.com/en/palette/) y otras. Todas las fuentes, con sus licencias y atribuciones completas, están en [docs/NOTICE.md](NOTICE.md).
+Partió de [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) en el commit [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Usa [Mihomo](https://github.com/MetaCubeX/mihomo), [Clash Rust](https://github.com/oxi-proxy/clash-rs), [Meow](https://github.com/meow-rs/meow-rs), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) y [Maple Mono](https://github.com/subframe7536/maple-font). Los temas integrados usan la paleta de [Rosé Pine](https://rosepinetheme.com/en/palette/) y otras. Todas las fuentes, con sus licencias y atribuciones completas, están en [docs/NOTICE.md](NOTICE.md).
 
 [Privacidad](../PRIVACY.md) · [Contribuir](../CONTRIBUTING.md) · [Cambios](../Changelog.md) · [GPL-3.0](../LICENSE)

@@ -14,7 +14,7 @@
   <img src="docs/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Clash Phoenix is a native desktop client for Mihomo written in Rust and GPUI. It is its own project, and it still reads the same config and profile formats as Clash Verge, so you can move your profiles over.
+Clash Phoenix is a native desktop client for Mihomo, Clash Rust, and Meow, written in Rust and GPUI. It is its own project, and it still reads the same config and profile formats as Clash Verge, so you can move your profiles over.
 
 Measured on v2.6.1 on one Windows 11 machine (RTX 4070 SUPER) against the Tauri build of Clash Verge Rev: Home is usable in 220 ms vs 577 ms and uses around 81 MiB vs 263 MiB of memory. A 100k-rule list is visible in 345 ms vs 1,015 ms. That's just one machine; the method is in [scripts/perf/GUIDE.md](scripts/perf/GUIDE.md).
 
@@ -29,6 +29,8 @@ The theme picker has 22 presets with search and keyboard control, plus custom th
 You can paste share links (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) or a Base64 list into an existing profile or a new one. Web subscription URLs still import as subscriptions. A new profile can copy the rules, rule providers, and proxy groups of another profile, and the copied groups use the new profile's nodes. Added nodes survive subscription refreshes, show up under Edit Proxies, and leave local YAML files unchanged, comments included.
 
 ## Choosing a core
+
+![The Clash Core dialog with Mihomo running and Clash Rust and Meow downloaded](docs/cores.png)
 
 Mihomo comes with the app. Under Settings > Clash Core you can download [Clash Rust](https://github.com/oxi-proxy/clash-rs) or [Meow](https://github.com/meow-rs/meow-rs) as well, or the alpha build of any of the three, and switch between them. Phoenix checks your profile with the new core first. If that core rejects it or fails to start, the previous one keeps running.
 
@@ -85,6 +87,6 @@ Pushing a version tag has GitHub Actions build and publish every target; see [Re
 
 ## Credits
 
-Started from [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) at [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Uses [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), and [Maple Mono](https://github.com/subframe7536/maple-font). The built-in themes use the [Rosé Pine](https://rosepinetheme.com/en/palette/) palette and others. Every source, with full licensing and attribution, is in [docs/NOTICE.md](docs/NOTICE.md).
+Started from [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) at [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Uses [Mihomo](https://github.com/MetaCubeX/mihomo), [Clash Rust](https://github.com/oxi-proxy/clash-rs), [Meow](https://github.com/meow-rs/meow-rs), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), and [Maple Mono](https://github.com/subframe7536/maple-font). The built-in themes use the [Rosé Pine](https://rosepinetheme.com/en/palette/) palette and others. Every source, with full licensing and attribution, is in [docs/NOTICE.md](docs/NOTICE.md).
 
 [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](Changelog.md) · [GPL-3.0](LICENSE)
