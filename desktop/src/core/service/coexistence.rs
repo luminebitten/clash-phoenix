@@ -16,11 +16,11 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
-use clash_verge_service_ipc::{
-    OwnerCredentials, OwnerSessionProof, RuntimeFileRequest, SESSION_TOKEN_HEX_LEN, ServiceErrorCode,
-};
 use phoenix_config_render::runtime_bundle::GEO_ASSETS;
 use phoenix_logging::{Type, logging};
+use phoenix_service::{
+    OwnerCredentials, OwnerSessionProof, RuntimeFileRequest, SESSION_TOKEN_HEX_LEN, ServiceErrorCode,
+};
 use std::{path::Path, time::Duration};
 
 /// A working Service answers these at once, so silence means it needs the repair being asked for.
@@ -97,7 +97,7 @@ pub(super) async fn forget_session() {
 pub(super) async fn account_was_taken_over() -> bool {
     let status = async {
         let credentials = current_owner_credentials()?;
-        clash_verge_service_ipc::get_status(&credentials).await
+        phoenix_service::get_status(&credentials).await
     };
     tokio::time::timeout(INSPECTION_TIMEOUT, status)
         .await
@@ -132,7 +132,7 @@ struct SharedService {
 }
 
 async fn inspect_shared_service() -> Result<SharedService> {
-    let version = clash_verge_service_ipc::get_version()
+    let version = phoenix_service::get_version()
         .await?
         .data
         .context("service did not report its version")?
@@ -160,10 +160,10 @@ fn refuse_change(action: PendingAction, client: OtherClient, shared: Option<Shar
     }
     match shared {
         Some(shared) if shared.runs_foreign_core => Err(in_use()),
-        Some(shared) if is_newer(&shared.version, clash_verge_service_ipc::VERSION) => bail!(
+        Some(shared) if is_newer(&shared.version, phoenix_service::VERSION) => bail!(
             "Clash Verge installed service {}, which is newer than the bundled {}; update Clash Phoenix instead",
             shared.version,
-            clash_verge_service_ipc::VERSION
+            phoenix_service::VERSION
         ),
         // An unreadable Service may still be running the core of a client that is open.
         None if client == OtherClient::Running => {
@@ -181,14 +181,14 @@ fn is_newer(installed: &str, bundled: &str) -> bool {
 }
 
 async fn core_owner(credentials: &OwnerCredentials, tokens: &[String]) -> Result<CoreOwner> {
-    let busy = clash_verge_service_ipc::inspect_installation(&[])
+    let busy = phoenix_service::inspect_installation(&[])
         .await
         .context("could not tell whether the service is running a core")?
         .core_busy;
     if !busy {
         return Ok(CoreOwner::Nobody);
     }
-    let status = clash_verge_service_ipc::get_status(credentials)
+    let status = phoenix_service::get_status(credentials)
         .await
         .context("could not tell whose core the service is running")?;
     if status.code != 0 {
@@ -204,7 +204,7 @@ async fn core_owner(credentials: &OwnerCredentials, tokens: &[String]) -> Result
             destination: GEO_ASSETS[0].to_owned(),
             offset: u64::MAX,
         };
-        let reply = clash_verge_service_ipc::read_runtime_file(credentials, &session, &request).await?;
+        let reply = phoenix_service::read_runtime_file(credentials, &session, &request).await?;
         session_was_accepted(reply.code, &reply.message)
     })
     .await
@@ -409,7 +409,7 @@ mod tests {
         CoreOwner, OtherClient, PendingAction, SharedCoreInUse, SharedService, identify_owner, is_newer,
         is_other_client_process, read_tokens, refuse_change, session_was_accepted,
     };
-    use clash_verge_service_ipc::{ServiceErrorCode, VERSION};
+    use phoenix_service::{ServiceErrorCode, VERSION};
 
     fn token(digit: &str) -> String {
         digit.repeat(64)

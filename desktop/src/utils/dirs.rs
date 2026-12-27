@@ -258,7 +258,7 @@ pub fn get_encryption_key() -> Result<Vec<u8>> {
 }
 
 pub fn ipc_path() -> Result<PathBuf> {
-    Ok(PathBuf::from(clash_verge_service_ipc::mihomo_ipc_path(
+    Ok(PathBuf::from(phoenix_service::mihomo_ipc_path(
         &crate::core::owner_identity::current_owner_identity()?,
     )))
 }
@@ -280,15 +280,12 @@ pub fn sidecar_ipc_path() -> Result<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-fn sidecar_ipc_path_for(app_root: &std::path::Path, _identity: &clash_verge_service_ipc::OwnerIdentity) -> PathBuf {
+fn sidecar_ipc_path_for(app_root: &std::path::Path, _identity: &phoenix_service::OwnerIdentity) -> PathBuf {
     app_root.join("phoenix-mihomo.sock")
 }
 
 #[cfg(target_os = "macos")]
-fn sidecar_ipc_path_for(
-    _app_root: &std::path::Path,
-    _identity: &clash_verge_service_ipc::OwnerIdentity,
-) -> Result<PathBuf> {
+fn sidecar_ipc_path_for(_app_root: &std::path::Path, _identity: &phoenix_service::OwnerIdentity) -> Result<PathBuf> {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt as _};
 
     // SAFETY: A null buffer with size zero asks confstr for the required buffer length.
@@ -324,12 +321,12 @@ fn sidecar_ipc_path_for(
 }
 
 #[cfg(windows)]
-fn sidecar_ipc_path_for(_app_root: &std::path::Path, identity: &clash_verge_service_ipc::OwnerIdentity) -> PathBuf {
+fn sidecar_ipc_path_for(_app_root: &std::path::Path, identity: &phoenix_service::OwnerIdentity) -> PathBuf {
     PathBuf::from(sidecar_pipe_name(identity, cfg!(debug_assertions)))
 }
 
 #[cfg(any(windows, test))]
-fn sidecar_pipe_name(identity: &clash_verge_service_ipc::OwnerIdentity, is_dev: bool) -> String {
+fn sidecar_pipe_name(identity: &phoenix_service::OwnerIdentity, is_dev: bool) -> String {
     #[cfg(feature = "ui-test")]
     if crate::desktop::is_preview() {
         // A UI test may attach to a separately started core on its own pipe.
@@ -339,14 +336,14 @@ fn sidecar_pipe_name(identity: &clash_verge_service_ipc::OwnerIdentity, is_dev: 
     let flavor = if is_dev { "dev" } else { "release" };
     format!(
         r"\\.\pipe\phoenix-mihomo-sidecar-{flavor}-{}",
-        clash_verge_service_ipc::owner_key(identity)
+        phoenix_service::owner_key(identity)
     )
 }
 
 #[cfg(all(test, target_os = "linux"))]
 mod ipc_tests {
     use super::sidecar_ipc_path_for;
-    use clash_verge_service_ipc::OwnerIdentity;
+    use phoenix_service::OwnerIdentity;
     use std::path::Path;
 
     #[test]
@@ -356,17 +353,14 @@ mod ipc_tests {
         let path = sidecar_ipc_path_for(app_root, &identity);
 
         assert_eq!(path, app_root.join("phoenix-mihomo.sock"));
-        assert_ne!(
-            path.to_string_lossy(),
-            clash_verge_service_ipc::mihomo_ipc_path(&identity)
-        );
+        assert_ne!(path.to_string_lossy(), phoenix_service::mihomo_ipc_path(&identity));
     }
 }
 
 #[cfg(all(test, target_os = "macos"))]
 mod ipc_tests {
     use super::sidecar_ipc_path_for;
-    use clash_verge_service_ipc::OwnerIdentity;
+    use phoenix_service::OwnerIdentity;
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt as _, path::Path};
 
     #[test]
@@ -390,7 +384,7 @@ mod ipc_tests {
 #[cfg(all(test, windows))]
 mod ipc_tests {
     use super::sidecar_ipc_path_for;
-    use clash_verge_service_ipc::OwnerIdentity;
+    use phoenix_service::OwnerIdentity;
     use std::path::Path;
 
     #[test]
@@ -405,7 +399,7 @@ mod ipc_tests {
             Path::new(&format!(
                 r"\\.\pipe\phoenix-mihomo-sidecar-{}-{}",
                 if cfg!(debug_assertions) { "dev" } else { "release" },
-                clash_verge_service_ipc::owner_key(&identity)
+                phoenix_service::owner_key(&identity)
             ))
         );
     }
@@ -469,14 +463,14 @@ mod verbatim_prefix_tests {
 #[cfg(test)]
 mod windows_pipe_name_tests {
     use super::sidecar_pipe_name;
-    use clash_verge_service_ipc::OwnerIdentity;
+    use phoenix_service::OwnerIdentity;
 
     #[test]
     fn windows_sidecar_pipe_separates_dev_and_release_for_the_same_owner() {
         let identity = OwnerIdentity::Windows {
             sid: "S-1-5-21-1000".to_owned(),
         };
-        let owner_key = clash_verge_service_ipc::owner_key(&identity);
+        let owner_key = phoenix_service::owner_key(&identity);
 
         assert_eq!(
             sidecar_pipe_name(&identity, false),

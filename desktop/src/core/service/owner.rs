@@ -16,8 +16,8 @@ use crate::{
     },
     process::AsyncHandler,
 };
-use clash_verge_service_ipc::{OwnerSessionProof, ServiceStatusSnapshot};
 use phoenix_logging::{Type, logging};
+use phoenix_service::{OwnerSessionProof, ServiceStatusSnapshot};
 use phoenix_task::watch_task;
 use std::{
     sync::{
@@ -176,7 +176,7 @@ fn report_service_core_stopped(status: &ServiceStatusSnapshot) {
 /// Samples ownership, treating every unusable reply as unreadable.
 async fn read_owner_sample() -> (OwnerSample, Option<ServiceStatusSnapshot>) {
     let response = match current_owner_credentials() {
-        Ok(credentials) => clash_verge_service_ipc::get_status(&credentials).await,
+        Ok(credentials) => phoenix_service::get_status(&credentials).await,
         Err(error) => Err(error),
     };
 
@@ -188,7 +188,7 @@ async fn read_owner_sample() -> (OwnerSample, Option<ServiceStatusSnapshot>) {
         }
     };
 
-    if response.code == clash_verge_service_ipc::ServiceErrorCode::NotActive as u16 {
+    if response.code == phoenix_service::ServiceErrorCode::NotActive as u16 {
         return (OwnerSample::NotActive, None);
     }
     if response.code != 0 {

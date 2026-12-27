@@ -2,10 +2,8 @@
 
 use crate::constants;
 use anyhow::{Context as _, Result, bail};
-use clash_verge_service_ipc::{
-    OwnerCredentials, OwnerSessionProof, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode,
-};
 use phoenix_config_render::runtime_bundle::readback::{ChunkAction, FileIdentity, FileRead};
+use phoenix_service::{OwnerCredentials, OwnerSessionProof, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode};
 use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -68,7 +66,7 @@ pub(super) async fn read_chunk(
     session: &OwnerSessionProof,
     request: &RuntimeFileRequest,
 ) -> Result<Option<RuntimeFileOutcome>> {
-    let response = clash_verge_service_ipc::read_runtime_file(credentials, session, request)
+    let response = phoenix_service::read_runtime_file(credentials, session, request)
         .await
         .context("无法连接到Clash Phoenix Service")?;
     if response.code == ServiceErrorCode::NotActive as u16

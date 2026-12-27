@@ -161,9 +161,8 @@ async fn run_service_start_with_sidecar_fallback(
         return Err(error);
     }
     let refusal = error.downcast_ref::<crate::core::service::ServiceStartRefusal>();
-    let location_refused = refusal.is_some_and(|refusal| {
-        refusal.code == clash_verge_service_ipc::ServiceErrorCode::InvalidInstallLocation as u16
-    });
+    let location_refused =
+        refusal.is_some_and(|refusal| refusal.code == phoenix_service::ServiceErrorCode::InvalidInstallLocation as u16);
     if refusal.is_some() && !location_refused {
         return Err(error);
     }
@@ -332,7 +331,7 @@ impl CoreManager {
             }
             #[cfg(target_os = "windows")]
             if matches!(mode, RunningMode::NotRunning) {
-                clash_verge_service_ipc::execution::check_sidecar_available()
+                phoenix_service::execution::check_sidecar_available()
                     .await
                     .map_err(super::state::explain_core_occupancy)?;
             }
@@ -580,7 +579,7 @@ impl CoreManager {
                     run_service_start_with_sidecar_fallback(
                         || self.start_core_by_service(),
                         async || {
-                            clash_verge_service_ipc::execution::check_sidecar_available()
+                            phoenix_service::execution::check_sidecar_available()
                                 .await
                                 .map_err(super::state::explain_core_occupancy)
                         },
@@ -618,7 +617,7 @@ impl CoreManager {
             ServiceHealth::VersionMismatch => "registered service is unavailable or incompatible".to_owned(),
             _ => return Ok(()),
         };
-        if let Err(error) = clash_verge_service_ipc::execution::check_sidecar_available()
+        if let Err(error) = phoenix_service::execution::check_sidecar_available()
             .await
             .map_err(super::state::explain_core_occupancy)
         {
@@ -1429,7 +1428,7 @@ mod tests {
             let result = super::run_service_start_with_sidecar_fallback(
                 || async {
                     Err(crate::core::service::ServiceStartRefusal {
-                        code: clash_verge_service_ipc::ServiceErrorCode::InvalidInstallLocation as u16,
+                        code: phoenix_service::ServiceErrorCode::InvalidInstallLocation as u16,
                         core_path: "verge-mihomo.exe".into(),
                         message: "no administrator-approved copy is installed".into(),
                     }

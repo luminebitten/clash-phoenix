@@ -16,9 +16,9 @@ use crate::{
     utils::{dirs, help},
 };
 use anyhow::{Result, anyhow};
-use clash_verge_service_ipc::StageRuntimeOutcome;
 use phoenix_logging::{Type, logging};
 use phoenix_mihomo::Error as MihomoError;
+use phoenix_service::StageRuntimeOutcome;
 use std::{
     collections::HashSet,
     path::PathBuf,
@@ -456,7 +456,7 @@ impl CoreManager {
 #[cfg(test)]
 mod tests {
     use super::{ConfigApplication, StageAttempt, StageRequest, plan_config_application, stage_with_confirmation};
-    use clash_verge_service_ipc::{StageRejection, StageRuntimeOutcome};
+    use phoenix_service::{StageRejection, StageRuntimeOutcome};
     use std::{cell::Cell, time::Duration};
 
     const CONFIRM_WITHIN: Duration = Duration::from_secs(5);
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn only_bundle_codes_count_as_a_refusal_of_the_bundle() {
-        use clash_verge_service_ipc::ServiceErrorCode;
+        use phoenix_service::ServiceErrorCode;
 
         assert!(StageRequest::is_about_the_bundle(
             ServiceErrorCode::InvalidRuntimeAsset as u16
