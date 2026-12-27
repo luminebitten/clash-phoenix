@@ -900,8 +900,8 @@ pub(super) fn render_form_modal(
         FormMode::Edit { .. } => t!("profiles.modals.profileForm.title.edit"),
     };
     let disabled = form.session.busy();
-    let compact = window.viewport_size().width < px(580.);
-    let short = window.viewport_size().height < px(620.);
+    let compact = crate::ui::caption::viewport(window).width < px(580.);
+    let short = crate::ui::caption::viewport(window).height < px(620.);
     let mut body = kit::column()
         .gap(px(if short { 8. } else { 12. }))
         .px(px(18.))

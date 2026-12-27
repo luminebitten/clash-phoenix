@@ -313,7 +313,8 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "ポート {{oldPort}} が使用中のため、今回は {{newPort}} で動作します。設定は変更されておらず、次回起動時に {{oldPort}} を再試行します。",
-        "automaticFallbackFailed": "混合プロキシポートの自動切り替えに失敗しました: {{error}}"
+        "automaticFallbackFailed": "混合プロキシポートの自動切り替えに失敗しました: {{error}}",
+        "sharedWithClashVerge": "Clash Verge が起動中で、同じプロキシポート（{{port}}）に設定されています。両方を使うには、どちらかのアプリでポートを変更してください。"
       }
     },
     "clashCore": {

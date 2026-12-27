@@ -76,7 +76,7 @@ impl<V: 'static> Pane<V> {
     }
 
     pub(super) fn measured(&self, window: &Window) -> Div {
-        let viewport = window.viewport_size();
+        let viewport = crate::ui::caption::viewport(window);
         let scale = window.scale_factor();
         let container = div().w_full().flex_shrink_0();
         if let Some(size) = self.height.get()

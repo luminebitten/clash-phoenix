@@ -233,7 +233,9 @@ impl NetworkSettings {
             )
             .dropdown_menu(move |mut menu, window, cx| {
                 let Some(view) = owner.upgrade() else { return menu };
-                menu = menu.scrollable(true).max_h(window.viewport_size().height * 0.6);
+                menu = menu
+                    .scrollable(true)
+                    .max_h(crate::ui::caption::viewport(window).height * 0.6);
                 let profiles = &view.read(cx).snap.rule_profiles;
                 let choices = std::iter::once((NetworkAction::Pause, pause())).chain(
                     profiles

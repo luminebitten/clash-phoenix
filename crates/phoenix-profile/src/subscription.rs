@@ -7,7 +7,7 @@ pub mod share_links;
 
 pub use deep_link::{SubscriptionLink, decode_subscription_link};
 pub use error::SubscriptionError;
-pub use masking::{mask_err, mask_url};
+pub use masking::{keep_url_origins, mask_err, mask_url};
 
 use http::HeaderMap;
 use percent_encoding::percent_decode_str;

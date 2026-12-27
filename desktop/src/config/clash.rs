@@ -12,6 +12,14 @@ use std::{
     str::FromStr as _,
 };
 
+/// Forgets the TUN device name that Clash Verge also uses by default, and that this app stored
+/// before it had its own. Two running devices cannot share a name.
+pub(crate) fn drop_default_tun_device(tun: &mut Mapping) {
+    if tun.get("device").and_then(Value::as_str) == Some("Mihomo") {
+        tun.remove("device");
+    }
+}
+
 #[derive(Default, Debug, Clone)]
 pub struct IClashTemp(pub Mapping);
 
@@ -39,6 +47,10 @@ impl IClashTemp {
                     && s.is_empty()
                 {
                     *s = "set-your-secret".into();
+                }
+
+                if let Some(Value::Mapping(tun)) = map.get_mut("tun") {
+                    drop_default_tun_device(tun);
                 }
 
                 Self(Self::guard(map))

@@ -884,7 +884,11 @@ fn render_footer(meta: &ProfileCardMeta, labels: &CardLabels, cx: &App) -> Div {
 }
 
 pub(super) fn render_global_enhancements(page: &ProfilesPage, window: &Window, cx: &Context<ProfilesPage>) -> Div {
-    let cols = if window.viewport_size().width >= px(620.) { 2 } else { 1 };
+    let cols = if crate::ui::caption::viewport(window).width >= px(620.) {
+        2
+    } else {
+        1
+    };
     let script_logs = page.chain_logs.get("Script");
     let script_error_count = script_logs.map_or(0, |logs| {
         logs.iter()

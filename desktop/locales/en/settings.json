@@ -313,7 +313,8 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "Port {{oldPort}} was in use, so this session runs on {{newPort}}. Your setting is unchanged and {{oldPort}} is retried on the next start.",
-        "automaticFallbackFailed": "Automatic mixed proxy port fallback failed: {{error}}"
+        "automaticFallbackFailed": "Automatic mixed proxy port fallback failed: {{error}}",
+        "sharedWithClashVerge": "Clash Verge is open and set to the same proxy port ({{port}}). Change the port in one of the apps so both can run."
       }
     },
     "clashCore": {

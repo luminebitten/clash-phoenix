@@ -8,6 +8,7 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, FocusTrapElement as _, IconName, IconNamed as _, Sizable as _,
     button::{Button, ButtonVariants as _},
 };
+use phoenix_logging::{Type, logging};
 use std::{cell::Cell, rc::Rc};
 
 pub(crate) fn card(cx: &App) -> Div {
@@ -174,11 +175,25 @@ pub(super) fn loading_icon_button(id: impl Into<ElementId>, label: impl Into<Sha
 }
 
 pub(crate) fn notice(text: impl Into<String>) {
-    crate::desktop::notice(text.into(), false);
+    crate::desktop::notice(text.into(), Tone::Success);
 }
 
+thread_local! {
+    /// Failures shown so far, so that [`run`] can tell whether a view reported its result.
+    static SHOWN_FAILURES: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Shows a failure and keeps it in the log, where it can still be read once the notice is gone.
 pub(crate) fn error(text: impl std::fmt::Display) {
-    crate::desktop::notice(text.to_string(), true);
+    let text = text.to_string();
+    SHOWN_FAILURES.set(SHOWN_FAILURES.get().wrapping_add(1));
+    log_failure(&text);
+    crate::desktop::notice(text, Tone::Error);
+}
+
+/// Messages of failed requests can contain subscription URLs, which must stay out of the log.
+fn log_failure(text: &str) {
+    logging!(error, Type::Frontend, "{}", crate::utils::help::keep_url_origins(text));
 }
 
 /// Run blocking or network work on Tokio and deliver the result only to the original entity.
@@ -190,10 +205,18 @@ pub(crate) fn run<V: 'static, T: Send + 'static>(
     let task = tokio::spawn(work);
     cx.spawn(async move |this, cx| {
         let result = task.await.unwrap_or_else(|e| Err(e.into()));
+        let failure = result.as_ref().err().map(|error| format!("{error:#}"));
+        let shown = SHOWN_FAILURES.get();
         let _ = this.update(cx, |view, cx| {
             done(view, result, cx);
             cx.notify();
         });
+        // The view may show a failure only inline, or may be gone by now.
+        if let Some(failure) = failure
+            && SHOWN_FAILURES.get() == shown
+        {
+            log_failure(&failure);
+        }
     })
     .detach();
 }
@@ -264,7 +287,7 @@ impl AsyncJob {
 /// Standard native page frame. Content occupies the entire area below the header.
 pub(crate) fn page(
     title: impl gpui::IntoElement,
-    actions: impl gpui::IntoElement,
+    actions: impl gpui::IntoElement + gpui::InteractiveElement,
     body: impl gpui::IntoElement,
     cx: &App,
 ) -> Div {
@@ -273,39 +296,43 @@ pub(crate) fn page(
 
 pub(super) const HEADER_HEIGHT: f32 = 58.;
 
-pub(super) fn page_header(title: impl gpui::IntoElement, actions: impl gpui::IntoElement, cx: &App) -> Div {
+/// The window can be moved by everything in the header except its actions.
+pub(super) fn page_header(
+    title: impl gpui::IntoElement,
+    actions: impl gpui::IntoElement + gpui::InteractiveElement,
+    cx: &App,
+) -> Div {
+    let buttons = super::caption::width(cx);
     row()
         .gap_2()
         .w_full()
         .h(px(HEADER_HEIGHT))
         .flex_shrink_0()
-        .pr(px(if cfg!(windows) { super::caption::WIDTH + 6. } else { 20. }))
+        .pr(px(if buttons > 0. { buttons + 6. } else { 20. }))
         .border_b_1()
         .border_color(cx.theme().foreground.opacity(0.06))
         .child(
-            super::caption::drag(row())
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .pl(px(20.))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(style::TEXT_TITLE))
-                        .line_height(px(30.))
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .child(title),
-                ),
+            row().flex_1().min_w_0().h_full().pl(px(20.)).child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(style::TEXT_TITLE))
+                    .line_height(px(30.))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(title),
+            ),
         )
-        .child(actions)
+        .child(actions.occlude())
 }
 
 pub(super) fn page_with_header(header: impl gpui::IntoElement, body: impl gpui::IntoElement, cx: &App) -> Div {
+    let corners = super::caption::corners(cx);
     column()
         .gap_0()
         .size_full()
         .min_w_0()
+        .rounded_tr(corners.top_right)
+        .rounded_br(corners.bottom_right)
         .bg(super::style::paper(cx))
         .child(header)
         .children(super::problem::strip(cx))
@@ -315,6 +342,7 @@ pub(super) fn page_with_header(header: impl gpui::IntoElement, body: impl gpui::
                 .w_full()
                 .min_h_0()
                 .overflow_hidden()
+                .rounded_br(corners.bottom_right)
                 .bg(super::style::canvas_color(cx))
                 .child(body),
         )
@@ -400,13 +428,26 @@ pub(super) fn setting_row<E: IntoElement>(
     super::preferences::interaction::mark(line, &title, cx)
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Tone {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tone {
     Neutral,
     Primary,
     Warning,
     Error,
     Success,
+}
+
+impl Tone {
+    pub(super) fn color(self, cx: &App) -> Hsla {
+        let theme = cx.theme();
+        match self {
+            Self::Neutral => theme.muted_foreground,
+            Self::Primary => theme.primary,
+            Self::Warning => theme.warning,
+            Self::Error => theme.danger,
+            Self::Success => theme.success,
+        }
+    }
 }
 
 pub(super) fn banner(
@@ -417,13 +458,7 @@ pub(super) fn banner(
     cx: &App,
 ) -> Div {
     let theme = cx.theme();
-    let color = match tone {
-        Tone::Neutral => theme.muted_foreground,
-        Tone::Primary => theme.primary,
-        Tone::Warning => theme.warning,
-        Tone::Error => theme.danger,
-        Tone::Success => theme.success,
-    };
+    let color = tone.color(cx);
     column()
         .gap_2()
         .px_3()
@@ -492,7 +527,8 @@ pub(super) fn modal_frame(
     if !focus.is_rendered(window) {
         focus.focus(window, cx);
     }
-    let viewport = window.viewport_size();
+    let viewport = crate::ui::caption::viewport(window);
+    let (clearance, frame) = (super::caption::clearance(cx), gpui_component::window_paddings(window));
     let theme = cx.theme();
     let action = Rc::new(action);
     let keys = Rc::clone(&action);
@@ -518,7 +554,7 @@ pub(super) fn modal_frame(
         .w(viewport.width)
         .h(viewport.height)
         .p_4()
-        .pt(px(super::caption::CLEARANCE.max(16.)))
+        .pt(px(clearance.max(16.)))
         .occlude()
         .flex()
         .items_center()
@@ -546,10 +582,12 @@ pub(super) fn modal_frame(
         });
     gpui::deferred(
         gpui::anchored()
-            .position(gpui::point(px(0.), px(0.)))
+            .position(gpui::point(frame.left, frame.top))
             .snap_to_window()
             .child(backdrop),
     )
+    // A dialog paints at 10 above its layer's base, and popups inside this one at 100.
+    .with_priority(gpui_base::layer_priority(20))
     .into_any_element()
 }
 

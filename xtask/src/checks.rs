@@ -361,6 +361,32 @@ fn package_step(package: &str, task: Task) -> Step {
     }
 }
 
+fn crate_steps(package: &str, task: Task) -> impl Iterator<Item = Step> {
+    // The test feature substitutes paths, permissions and IPC. Lint the shipped code as well.
+    let production = (package == plan::SERVICE && task == Task::Clippy).then(|| {
+        cargo(&[
+            "clippy",
+            "--locked",
+            "-p",
+            package,
+            "--no-deps",
+            "--features",
+            "standalone,client",
+            "--lib",
+            "--bins",
+            "--",
+            "-D",
+            "warnings",
+        ])
+    });
+    let step = if package == plan::SERVICE && task == Task::Test {
+        cargo(&["test", "--locked", "-p", package, "--all-features"])
+    } else {
+        package_step(package, task)
+    };
+    production.into_iter().chain([step])
+}
+
 fn desktop_step(package: &str, task: Task) -> Step {
     match task {
         Task::Test => cargo(&["test", "--locked", "-p", package, "--all-features"]),
@@ -393,7 +419,7 @@ fn plan_steps(plan: &Plan, desktop: &str) -> Vec<Step> {
         steps.push(Step::Boundaries);
     }
     for package in plan.crates.iter().filter(|name| !plan.unavailable.contains(name)) {
-        steps.extend(PACKAGE_TASKS.map(|task| package_step(package, task)));
+        steps.extend(PACKAGE_TASKS.into_iter().flat_map(|task| crate_steps(package, task)));
     }
     match plan.local_desktop {
         DesktopScope::Validate => steps.extend(desktop_steps(desktop)),
@@ -486,8 +512,8 @@ fn run_packages(repo: &Repo, names: &[String], tasks: &[Task], dry_run: bool) ->
         if grouped {
             println!("::group::{name}");
         }
-        for task in tasks {
-            if let Err(error) = run_step(repo, &package_step(name, *task), dry_run) {
+        for step in tasks.iter().flat_map(|task| crate_steps(name, *task)) {
+            if let Err(error) = run_step(repo, &step, dry_run) {
                 eprintln!("{error:#}");
                 failed.push(name.as_str());
                 break;

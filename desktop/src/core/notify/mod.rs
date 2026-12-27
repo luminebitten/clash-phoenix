@@ -42,4 +42,5 @@ pub enum NoticeStatus {
     ConfigCoreChangeError,
     MixedPortFallback,
     MixedPortFallbackError,
+    ProxyPortSharedWithClashVerge,
 }

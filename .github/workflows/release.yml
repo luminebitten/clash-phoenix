@@ -169,6 +169,10 @@ jobs:
         with:
           node-version: '26.15.1'
 
+      # Packages bundle the latest stable core, whatever the changelog says.
+      - name: Record the bundled Mihomo version
+        run: node scripts/ci/sync-mihomo-version.mjs
+
       - name: Group changelog platforms
         run: bash ./scripts/release/group-platforms.sh
 

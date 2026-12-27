@@ -43,7 +43,7 @@ pub(super) struct Layout {
 
 /// Whether the dialog is too narrow for the editor's two columns.
 fn compact(window: &Window) -> bool {
-    window.viewport_size().width < px(640.)
+    crate::ui::caption::viewport(window).width < px(640.)
 }
 
 fn columns(window: &Window) -> usize {

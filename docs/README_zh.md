@@ -46,7 +46,7 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是�
 
 应用每天检查一次更新，后台下好之后，有新版本可装时会在侧边栏显示一个按钮，不想自动检查可以在「设置」里关掉。Linux 只在虚拟机里的原生 Wayland + Sway 下测过；Hyprland 和 macOS 还没手动测过。
 
-开系统代理或 TUN 之前，先把别的代理工具退掉，不然会抢端口、DNS、TUN 和系统服务。Phoenix 用自己的配置目录（`io.github.georg1ewifey.clash-phoenix`），不会动你原来的 Verge 配置。首次启动时会提示你把 Clash Verge 的订阅和设置复制过来。之后也可以在「设置」>「Phoenix 高级设置」里操作。
+Phoenix 有独立的系统服务和内核。与 Clash Verge 同时运行时，请使用不同的端口，并且只让一个应用管理系统代理、DNS 和 TUN。Phoenix 用自己的配置目录（`io.github.georg1ewifey.clash-phoenix`），不会动你原来的 Verge 配置。首次启动时会提示你把 Clash Verge 的订阅和设置复制过来。之后也可以在「设置」>「Phoenix 高级设置」里操作。
 
 ## 快捷键
 

@@ -72,7 +72,10 @@ pub async fn probe_listener(request: ListenerProbe) -> Result<ListenerProbeOutco
 pub async fn save_proxy_ports(settings: &ProxyPortSettings) -> Result<SaveProxyPortsOutcome> {
     settings.validate()?;
     let config_write = Config::lock_config_write().await;
-    replace_proxy_ports(&config_write, settings).await
+    let outcome = replace_proxy_ports(&config_write, settings).await;
+    drop(config_write);
+    crate::core::clash_verge::warn_about_shared_port();
+    outcome
 }
 
 async fn replace_proxy_ports(
