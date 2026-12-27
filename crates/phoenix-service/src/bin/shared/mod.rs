@@ -42,12 +42,25 @@ pub(crate) fn openrc_script_path() -> std::path::PathBuf {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn system_command(name: &str) -> Result<std::process::Command, Error> {
+    // OpenRC scripts also resolve their own tools through PATH.
+    const SYSTEM_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
+    let executable = std::env::split_paths(SYSTEM_PATH)
+        .map(|directory| directory.join(name))
+        .find(|path| path.is_file())
+        .ok_or_else(|| anyhow::anyhow!("Cannot find {name} in {SYSTEM_PATH}"))?;
+    let mut command = std::process::Command::new(executable);
+    command.env("PATH", SYSTEM_PATH);
+    Ok(command)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn run_command(cmd: &str, args: &[&str], debug: bool) -> Result<(), Error> {
     if debug {
         println!("Executing: {} {}", cmd, args.join(" "));
     }
 
-    let output = std::process::Command::new(cmd)
+    let output = system_command(cmd)?
         .args(args)
         .output()
         .map_err(|e| anyhow::anyhow!("Failed to execute '{}': {}", cmd, e))?;
