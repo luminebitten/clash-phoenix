@@ -1,0 +1,94 @@
+name: Mirror to Tangled
+
+# Mirrors all branches and tags (including deletions) to Tangled over SSH.
+# Set repository variable TANGLED_REPO_URL (e.g. git@tangled.org:<handle>/<repo>)
+# and repository secret TANGLED_SSH_KEY to enable; forks without TANGLED_REPO_URL
+# skip automatically.
+on:
+  push:
+  delete:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-tangled
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Mirror to Tangled
+    if: vars.TANGLED_REPO_URL != '' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror all branches and tags
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TANGLED_REPO_URL: ${{ vars.TANGLED_REPO_URL }}
+          TANGLED_SSH_KEY: ${{ secrets.TANGLED_SSH_KEY }}
+          TANGLED_SSH_KNOWN_HOSTS: ${{ vars.TANGLED_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$TANGLED_REPO_URL" ]]; then
+            echo "::error::Set repository variable TANGLED_REPO_URL (e.g. git@tangled.org:<handle>/<repo>)."
+            exit 1
+          fi
+          if [[ -z "$TANGLED_SSH_KEY" ]]; then
+            echo "::error::Set repository secret TANGLED_SSH_KEY with the private SSH key for Tangled."
+            exit 1
+          fi
+
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+
+          (umask 077 && printf '%s\n' "$TANGLED_SSH_KEY" | tr -d '\r' > "$work/key")
+
+          # Extract target host and port from ssh:// or SCP-style SSH URLs.
+          if [[ "$TANGLED_REPO_URL" == ssh://* ]]; then
+            authority="${TANGLED_REPO_URL#ssh://}"
+            authority="${authority%%/*}"
+            authority="${authority#*@}"
+            if [[ "$authority" == *:* ]]; then
+              host="${authority%:*}"
+              port="${authority##*:}"
+            else
+              host="$authority"
+              port="22"
+            fi
+          else
+            authority="${TANGLED_REPO_URL%%:*}"
+            host="${authority#*@}"
+            port="22"
+          fi
+
+          if [[ -n "$TANGLED_SSH_KNOWN_HOSTS" ]]; then
+            printf '%s\n' "$TANGLED_SSH_KNOWN_HOSTS" | tr -d '\r' > "$work/known_hosts"
+          elif [[ "$host" == "tangled.org" && "$port" == "22" ]]; then
+            printf '%s\n' \
+              'tangled.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII2UShEm/FFPmYZUizaPnIqOJuynoCQpcLhl5PPHd02n' \
+              > "$work/known_hosts"
+          else
+            ssh-keyscan -T 10 -p "$port" "$host" > "$work/known_hosts"
+            if [[ ! -s "$work/known_hosts" ]]; then
+              echo "::error::Failed to fetch SSH host key for $host:$port."
+              exit 1
+            fi
+          fi
+
+          export GIT_SSH_COMMAND="ssh -i '$work/key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$work/known_hosts'"
+
+          git init --bare --quiet "$work/repo.git"
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+          git -C "$work/repo.git" \
+            -c "http.extraheader=AUTHORIZATION: basic $auth" \
+            fetch --prune --no-tags --quiet \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
+            '+refs/heads/*:refs/heads/*' \
+            '+refs/tags/*:refs/tags/*'
+
+          git -C "$work/repo.git" push --prune "$TANGLED_REPO_URL" \
+            '+refs/heads/*:refs/heads/*' \
+            '+refs/tags/*:refs/tags/*'
