@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Sequence, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use tristr::TriStr;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -11,6 +11,58 @@ pub struct SeqMap {
     pub delete: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub disabled: Vec<String>,
+    /// Changes to proxy groups of the profile, by name.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub change: BTreeMap<String, GroupChange>,
+}
+
+/// What a group is to have instead of what its profile says. Everything else keeps following the profile.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GroupChange {
+    /// Settings by their key. Null removes one.
+    #[serde(skip_serializing_if = "Mapping::is_empty")]
+    pub set: Mapping,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub add: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub remove: Vec<String>,
+}
+
+impl GroupChange {
+    pub fn is_empty(&self) -> bool {
+        self.set.is_empty() && self.add.is_empty() && self.remove.is_empty()
+    }
+
+    pub fn apply(&self, group: &mut Mapping) {
+        for (key, value) in &self.set {
+            if value.is_null() {
+                group.remove(key);
+            } else {
+                group.insert(key.clone(), value.clone());
+            }
+        }
+        if self.add.is_empty() && self.remove.is_empty() {
+            return;
+        }
+        let mut members = match group.remove("proxies") {
+            Some(Value::Sequence(members)) => members,
+            _ => Sequence::new(),
+        };
+        members.retain(|member| {
+            member
+                .as_str()
+                .is_none_or(|name| !self.remove.iter().chain(&self.add).any(|changed| changed == name))
+        });
+        let added = self.add.iter().map(|name| Value::from(name.as_str()));
+        // An automatic group can rank its members, so a new one must not outrank those it has.
+        if is_selector_group(group) {
+            members.splice(..0, added);
+        } else {
+            members.extend(added);
+        }
+        group.insert("proxies".into(), members.into());
+    }
 }
 
 impl SeqMap {
@@ -46,6 +98,7 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
         prepend,
         append,
         delete,
+        change,
         ..
     } = seq;
 
@@ -78,6 +131,17 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
             };
             name.is_none_or(|name| !deleted.contains(name.as_str()))
         });
+    }
+    if field == "proxy-groups" && !change.is_empty() {
+        for group in updated_items.iter_mut().filter_map(Value::as_mapping_mut) {
+            if let Some(change) = group
+                .get("name")
+                .and_then(Value::as_str)
+                .and_then(|name| change.get(name))
+            {
+                change.apply(group);
+            }
+        }
     }
     updated_items.splice(..0, prepend);
     updated_items.extend(append);
@@ -194,6 +258,38 @@ mod tests {
         let seq: SeqMap = serde_yaml_ng::from_str("prepend: ['MATCH,DIRECT']\nappend: []\ndelete: []\n")
             .expect("legacy YAML should parse");
         assert!(seq.disabled.is_empty());
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_changed_group_keeps_its_place_and_follows_the_profile_elsewhere() {
+        let read = |yaml: &str| serde_yaml_ng::from_str::<Mapping>(yaml).expect("test YAML");
+        let edits: SeqMap = serde_yaml_ng::from_str(
+            "
+prepend: [{name: Mine, type: smart, proxies: [new]}]
+change:
+  Proxy: {add: [Mine], remove: [old]}
+  Auto: {set: {type: fallback, interval: null, hidden: true}, add: [Mine]}
+  Gone: {add: [Mine]}
+",
+        )
+        .expect("test edits");
+        let profile = "
+proxy-groups:
+- {name: Proxy, type: select, proxies: [Auto, old, new]}
+- {name: Auto, type: url-test, interval: 300, url: u, proxies: [old, new]}
+";
+        assert_eq!(
+            use_seq(edits, read(profile), "proxy-groups"),
+            read(
+                "
+proxy-groups:
+- {name: Mine, type: smart, proxies: [new]}
+- {name: Proxy, type: select, proxies: [Mine, Auto, new]}
+- {name: Auto, type: fallback, url: u, hidden: true, proxies: [old, new, Mine]}
+"
+            )
+        );
     }
 
     #[test]
