@@ -1,0 +1,81 @@
+name: Arch Linux Package
+
+# Builds the application against Arch Linux libraries for the AUR package.
+# No update feed is embedded, because pacman owns the installed files.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build; defaults to the caller's commit
+        type: string
+        default: ''
+      version:
+        description: Version accepted by scripts/release/version.sh
+        type: string
+        default: current
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: short
+
+jobs:
+  build:
+    name: x86_64-archlinux
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            clang cmake git namcap \
+            fontconfig freetype2 gtk3 libayatana-appindicator libx11 libxcb \
+            libxkbcommon libxkbcommon-x11 vulkan-icd-loader wayland
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      # The packaging comes from the caller, so tags that predate it still build.
+      - uses: actions/checkout@v7
+        with:
+          path: packaging
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+
+      - name: Stamp version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          # The container user does not own the checkout.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash scripts/release/version.sh set "$VERSION"
+
+      - name: Build application
+        run: |
+          cargo xtask prepare --release
+          cargo build --release --locked -p clash-phoenix
+          cargo xtask package
+
+      - name: Build and check the Arch package
+        run: bash packaging/scripts/release/arch-package.sh . packages
+
+      # Named apart from native-*, which the release uploads and signs for updates.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arch-package
+          path: packages/
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
