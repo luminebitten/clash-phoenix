@@ -645,6 +645,8 @@ mod tests {
         assert_eq!(std::fs::read(&path)?, b"original");
         assert!(std::fs::write(&path, b"replaced").is_err());
         assert!(std::fs::rename(&path, staging.0.join("other.exe")).is_err());
+        // UAC opens the path again, so no folder on the way to it may be swapped either.
+        assert!(std::fs::rename(&staging.0, staging.0.with_extension("moved")).is_err());
         drop(guard);
         std::fs::write(&path, b"replaced")?;
         assert!(pin_executable(&path, &digest).is_err());
