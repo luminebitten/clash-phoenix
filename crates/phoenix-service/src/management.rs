@@ -378,19 +378,33 @@ fn elevate(arguments: &[OsString], gid: u32, prompt: &str) -> Result<()> {
     Ok(())
 }
 
+/// UAC reopens the path. Resolve junctions before taking the locks and give the shell an ordinary path.
 #[cfg(all(windows, feature = "client"))]
 fn resolved_installer_path(installer: &Path) -> Result<PathBuf> {
+    Ok(without_verbatim_prefix(std::fs::canonicalize(installer)?))
+}
+
+#[cfg(all(windows, feature = "client"))]
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
     use std::path::{Component, Prefix};
 
-    // UAC reopens the path. Resolve junctions before taking the locks and give the shell a DOS path.
-    let path = std::fs::canonicalize(installer)?;
     let mut components = path.components();
-    if let Some(Component::Prefix(prefix)) = components.next()
-        && let Prefix::VerbatimDisk(drive) = prefix.kind()
-    {
-        return Ok(PathBuf::from(format!("{}:", char::from(drive))).join(components.as_path()));
-    }
-    Ok(path)
+    let Some(Component::Prefix(prefix)) = components.next() else {
+        return path;
+    };
+    let mut ordinary = match prefix.kind() {
+        Prefix::VerbatimDisk(drive) => OsString::from(format!("{}:", char::from(drive))),
+        Prefix::VerbatimUNC(server, share) => {
+            let mut root = OsString::from(r"\\");
+            root.push(server);
+            root.push(r"\");
+            root.push(share);
+            root
+        }
+        _ => return path,
+    };
+    ordinary.push(components.as_path());
+    ordinary.into()
 }
 
 #[cfg(all(windows, feature = "client"))]
@@ -621,6 +635,12 @@ mod tests {
         let digest = sha256_file(&path)?;
         let resolved = resolved_installer_path(&path)?;
         assert!(resolved.is_absolute());
+        for (verbatim, ordinary) in [
+            (r"\\?\C:\Apps\a b.exe", r"C:\Apps\a b.exe"),
+            (r"\\?\UNC\nas\share\a.exe", r"\\nas\share\a.exe"),
+        ] {
+            assert_eq!(without_verbatim_prefix(verbatim.into()), Path::new(ordinary));
+        }
         let guard = pin_executable(&resolved, &digest)?;
         assert_eq!(std::fs::read(&path)?, b"original");
         assert!(std::fs::write(&path, b"replaced").is_err());
