@@ -41,7 +41,7 @@ pub(crate) fn secure_private_service_file_if_exists(path: &Path) -> Result<()> {
     let fd = unsafe {
         platform_lib::open(
             path_c.as_ptr(),
-            platform_lib::O_RDWR | platform_lib::O_NOFOLLOW | platform_lib::O_CLOEXEC,
+            platform_lib::O_RDONLY | platform_lib::O_NONBLOCK | platform_lib::O_NOFOLLOW | platform_lib::O_CLOEXEC,
         )
     };
     if fd < 0 {
@@ -97,4 +97,23 @@ fn secure_open_directory(fd: std::os::fd::RawFd, path: &Path, mode: platform_lib
             .with_context(|| format!("failed to secure service directory {path:?}"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::secure_private_service_file_if_exists;
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+    #[test]
+    fn repairs_permissions_on_a_read_only_owned_file() -> anyhow::Result<()> {
+        let path = std::env::temp_dir().join(format!("service-read-only-file-{}", std::process::id()));
+        let file = std::fs::File::create_new(&path)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o444))?;
+
+        secure_private_service_file_if_exists(&path)?;
+
+        assert_eq!(std::fs::metadata(&path)?.mode() & 0o777, 0o600);
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
 }
