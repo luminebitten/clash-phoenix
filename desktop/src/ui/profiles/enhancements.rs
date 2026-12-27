@@ -3,7 +3,7 @@ use crate::ui::style;
 mod groups;
 mod rows;
 
-use phoenix_config_render::{GroupChange, SeqMap, rule_targets, use_seq};
+use phoenix_config_render::{GroupChange, SeqMap, rule_targets, use_merge, use_seq};
 use phoenix_profile::subscription::share_links;
 
 use self::groups::{GroupForm, render_groups};
@@ -632,7 +632,7 @@ fn groups_and_nodes(profile: &Value, proxies: Value) -> (Vec<Value>, Vec<Value>)
     (mapping_seq(&profile, "proxy-groups"), nodes)
 }
 
-/// Merge files can bring rules and rule providers too. What a script does shows only when the core checks it.
+/// The names in the rules that the core will get. What a script does to them shows only when the core checks it.
 fn names_in_rules(profile: &Value, rules: Value, merges: [&Value; 2]) -> HashSet<String> {
     let mut routing: Mapping = ["rules", "sub-rules", "rule-providers"]
         .into_iter()
@@ -641,13 +641,10 @@ fn names_in_rules(profile: &Value, rules: Value, merges: [&Value; 2]) -> HashSet
     if let Ok(rules) = serde_yaml_ng::from_value::<SeqMap>(rules) {
         routing = use_seq(rules, routing, "rules");
     }
-    merges
-        .into_iter()
-        .filter_map(Value::as_mapping)
-        .chain(std::iter::once(&routing))
-        .flat_map(rule_targets)
-        .map(str::to_owned)
-        .collect()
+    for merge in merges.into_iter().filter_map(Value::as_mapping) {
+        routing = use_merge(merge.clone(), routing);
+    }
+    rule_targets(&routing).map(str::to_owned).collect()
 }
 
 async fn read_optional_yaml(uid: Option<&str>) -> Value {
@@ -708,7 +705,7 @@ async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<Sequence
     let (interfaces, names_in_rules) = if target.kind == SequenceKind::Groups {
         (
             tokio::task::spawn_blocking(crate::core::sysinfo::list_network_interfaces).await?,
-            names_in_rules(&profile_doc, rules_doc, [&merge_doc, &global_merge_doc]),
+            names_in_rules(&profile_doc, rules_doc, [&global_merge_doc, &merge_doc]),
         )
     } else {
         Default::default()
@@ -1491,10 +1488,12 @@ mod tests {
         let rules = serde_yaml_ng::from_str(
             "{prepend: ['IP-CIDR,1.1.1.1/32,Mine,no-resolve'], append: [], delete: ['DOMAIN,a.com,Gone']}",
         )?;
-        let merge = serde_yaml_ng::from_str("{rule-providers: {list: {type: http, proxy: Work}}}")?;
-        let expected = ["Mine", "Proxy", "Sub", "Work"].map(str::to_owned);
+        let global =
+            serde_yaml_ng::from_str("{rule-providers: {a: {type: http, proxy: Work}, b: {type: http, proxy: Old}}}")?;
+        let merge = serde_yaml_ng::from_str("{rule-providers: {b: {proxy: DIRECT}}}")?;
+        let expected = ["DIRECT", "Mine", "Proxy", "Sub", "Work"].map(str::to_owned);
         assert_eq!(
-            names_in_rules(&profile, rules, [&merge, &Value::Null]),
+            names_in_rules(&profile, rules, [&global, &merge]),
             HashSet::from(expected)
         );
         Ok(())
