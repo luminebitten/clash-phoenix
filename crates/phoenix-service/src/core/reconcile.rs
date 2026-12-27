@@ -19,10 +19,11 @@ pub(super) fn ensure_startup_reconciled() -> Result<()> {
 
 /// Call once no core of an earlier service runs any more; `core` is the process ID of the last one.
 async fn finish_reconciliation(core: Option<u32>) {
-    // A core that the app runs itself still needs its record.
+    // A core that the app runs itself still needs its record, and must not start until this one is dealt with.
     #[cfg(windows)]
-    if !crate::execution::CoreExecutionGuard::is_held().unwrap_or_default() {
-        crate::core::manager::restore_adapter_dns(core).await;
+    match crate::execution::CoreExecutionGuard::acquire() {
+        Ok(_reservation) => crate::core::manager::restore_adapter_dns(core).await,
+        Err(error) => info!("Leaving the DNS servers of the network adapters alone: {error:#}"),
     }
     #[cfg(not(windows))]
     let _ = core;
