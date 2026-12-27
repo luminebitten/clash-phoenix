@@ -53,6 +53,7 @@
 
 - 新增内核选择：在「Clash 内核」中下载并切换 Clash Rust、Meow 或各内核的 Alpha 版本，切换前先检查当前配置
 - 新增 Smart 代理组：选中 Clash Rust 时可在「编辑代理组」中创建，使用其他内核时自动选择延迟最低的节点
+- 新增修改订阅自带的代理组：更改类型、成员或选项，或把自己的代理组加入其中；订阅更新后修改仍然有效
 - 新增与 Clash Verge 同时运行：两个应用互不影响，代理端口相同时会提示
 - 新增提示：内核已经运行，但虚拟网卡没有启动
 
@@ -67,6 +68,7 @@
 
 - 优化日志：操作失败的原因都会写入日志，其中的网址只保留域名
 - 优化「代理」页：默认只在点击时切换代理组，悬停切换可在「界面设置」中重新开启
+- 优化「编辑代理组」：左侧选择代理组，右侧直接修改；类型附有说明，可批量选择节点，并显示过滤条件匹配的节点数
 
 </details>
 
@@ -102,6 +104,7 @@
 
 - Added a choice of cores: download Clash Rust, Meow, or the alpha build of any core under Clash Core and switch between them; your profile is checked first
 - Added Smart proxy groups: create them under Edit Proxy Groups while Clash Rust is selected; on other cores they use the node with the lowest delay
+- Added editing of the groups that a subscription brings: change their type, members or options, or put your own group into them; your changes stay when the subscription updates
 - Added support for running beside Clash Verge without affecting it, with a warning when both use the same proxy port
 - Added a notice when the core is running but TUN did not start
 
@@ -116,5 +119,6 @@
 
 - Improved the logs: the reason for every failed action is recorded, with web addresses reduced to their host
 - Improved the Proxies page: only a click switches to another group by default; turn switching on hover back on under Layout Setting
+- Improved Edit Proxy Groups: pick a group on the left and change it on the right, with explained types, selecting many nodes at once, and a count of the nodes that a filter matches
 
 </details>

@@ -76,8 +76,7 @@
     "restore": "이전 크기로 복원"
   },
   "editorModes": {
-    "visualization": "시각화",
-    "advanced": "고급"
+    "visualization": "시각화"
   },
   "feedback": {
     "errors": {

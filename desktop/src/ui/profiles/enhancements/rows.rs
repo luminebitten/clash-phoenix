@@ -11,7 +11,8 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, input::In
 use serde_yaml_ng::Value;
 
 use super::super::{cards::DragPreview, dialogs::focus_ring};
-use super::{ActiveView, ProfilesPage, RuleEdit, SequenceEditorState, SequenceKind, item_key};
+use super::groups::render_group_row;
+use super::{ActiveView, ProfilesPage, RuleEdit, SequenceEditorState, SequenceKind, SequenceTab, item_key};
 use crate::ui::kit;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,7 +37,7 @@ impl SequenceEditorState {
         }
     }
 
-    const fn editable_section(&mut self, section: Section) -> Option<&mut Vec<Value>> {
+    pub(super) const fn editable_section(&mut self, section: Section) -> Option<&mut Vec<Value>> {
         match section {
             Section::Prepend => Some(&mut self.prepend),
             Section::Original => None,
@@ -88,6 +89,10 @@ impl SequenceEditorState {
                 }
                 return true;
             }
+            "enter" if self.target.kind == SequenceKind::Groups => {
+                self.compact_tab = SequenceTab::Builder;
+                return true;
+            }
             _ => return false,
         };
         if alt && let Some(cursor) = current {
@@ -98,11 +103,12 @@ impl SequenceEditorState {
             self.move_row(source, target);
         }
         self.cursor = Some(next);
+        self.select_group(self.visible_rows[next]);
         self.list_scroll.scroll_to_item(next, ScrollStrategy::Nearest);
         true
     }
 
-    fn move_row(&mut self, source: Row, target: Row) {
+    pub(super) fn move_row(&mut self, source: Row, target: Row) {
         if self.doc.session.save.busy() || source.section != target.section || source.index == target.index {
             return;
         }
@@ -112,11 +118,12 @@ impl SequenceEditorState {
         if source.index < list.len() && target.index < list.len() {
             let value = list.remove(source.index);
             list.insert(target.index, value);
+            self.select_group(target);
             self.mark_visual_changed();
         }
     }
 
-    fn remove_or_restore(&mut self, row: Row) {
+    pub(super) fn remove_or_restore(&mut self, row: Row) {
         if self.doc.session.save.busy() {
             return;
         }
@@ -124,7 +131,10 @@ impl SequenceEditorState {
             if row.index >= list.len() {
                 return;
             }
-            list.remove(row.index);
+            let removed = list.remove(row.index);
+            if self.target.kind == SequenceKind::Groups {
+                self.forget_group(&item_key(SequenceKind::Groups, &removed));
+            }
         } else if let Some(item) = self.original_items.get(row.index) {
             let key = item_key(self.target.kind, item);
             if self.delete_set.remove(&key) {
@@ -137,8 +147,8 @@ impl SequenceEditorState {
         self.mark_visual_changed();
     }
 
-    fn move_rule_across(&mut self, row: Row) {
-        if self.doc.session.save.busy() || self.target.kind != SequenceKind::Rules || row.section == Section::Original {
+    pub(super) fn move_row_across(&mut self, row: Row) {
+        if self.doc.session.save.busy() || row.section == Section::Original {
             return;
         }
         let (from, to) = if row.section == Section::Prepend {
@@ -157,6 +167,17 @@ impl SequenceEditorState {
                 to.insert(0, value);
             }
         }
+        self.select_group(if row.section == Section::Prepend {
+            Row {
+                section: Section::Append,
+                index: self.append.len().saturating_sub(1),
+            }
+        } else {
+            Row {
+                section: Section::Prepend,
+                index: 0,
+            }
+        });
         self.mark_visual_changed();
     }
 }
@@ -183,7 +204,13 @@ pub(super) fn render_sequence_list_panel(seq: &SequenceEditorState, cx: &Context
                 .filter_map(|index| {
                     let row = *seq.visible_rows.get(index)?;
                     let item = seq.section(row.section).get(row.index)?;
-                    Some(render_row(seq, row, item, cursor == Some(index), cx).on_mouse_down(
+                    let focused = cursor == Some(index);
+                    let element = if seq.target.kind == SequenceKind::Groups {
+                        render_group_row(seq, row, item, focused, cx)
+                    } else {
+                        render_row(seq, row, item, focused, cx)
+                    };
+                    Some(element.on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, _| {
                             if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
@@ -206,20 +233,22 @@ pub(super) fn render_sequence_list_panel(seq: &SequenceEditorState, cx: &Context
             kit::row()
                 .gap(px(8.))
                 .child(div().flex_1().min_w_0().child(seq.search.clone()))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .px(px(8.))
-                        .h(px(26.))
-                        .rounded(px(style::RADIUS_SM))
-                        .bg(theme.muted)
-                        .flex()
-                        .items_center()
-                        .text_size(px(style::TEXT_SM))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.muted_foreground)
-                        .child(count_text),
-                ),
+                .when(seq.target.kind != SequenceKind::Groups, |header| {
+                    header.child(
+                        div()
+                            .flex_shrink_0()
+                            .px(px(8.))
+                            .h(px(26.))
+                            .rounded(px(style::RADIUS_SM))
+                            .bg(theme.muted)
+                            .flex()
+                            .items_center()
+                            .text_size(px(style::TEXT_SM))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.muted_foreground)
+                            .child(count_text),
+                    )
+                }),
         )
         .when_some(seq.note_rule.as_ref(), |panel, rule| {
             panel.child(
@@ -494,7 +523,7 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
                 .size(px(30.))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
-                        seq.move_rule_across(row);
+                        seq.move_row_across(row);
                         cx.notify();
                     }
                 })),

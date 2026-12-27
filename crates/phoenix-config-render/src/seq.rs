@@ -63,6 +63,46 @@ impl GroupChange {
         }
         group.insert("proxies".into(), members.into());
     }
+
+    /// Takes over an edit, so that applying this to `original` no longer gives `before` but `after`.
+    /// What the edit did not touch stays, even where the profile has the same by now.
+    pub fn record(&mut self, original: &Mapping, before: &Mapping, after: &Mapping) {
+        for key in before.keys().chain(after.keys()) {
+            if key == "proxies" || before.get(key) == after.get(key) {
+                continue;
+            }
+            if after.get(key) == original.get(key) {
+                self.set.remove(key);
+            } else {
+                self.set
+                    .insert(key.clone(), after.get(key).cloned().unwrap_or_default());
+            }
+        }
+        let base = if self.set.contains_key("proxies") {
+            &self.set
+        } else {
+            original
+        };
+        let base: HashSet<&str> = members(base).collect();
+        let had: HashSet<&str> = members(before).collect();
+        let has: HashSet<&str> = members(after).collect();
+        let untouched = |name: &String| had.contains(name.as_str()) == has.contains(name.as_str());
+        let gained = members(after).filter(|name| !had.contains(name) && !base.contains(name));
+        let lost = members(before).filter(|name| !has.contains(name) && base.contains(name));
+        self.add.retain(untouched);
+        self.add.extend(gained.map(str::to_owned));
+        self.remove.retain(untouched);
+        self.remove.extend(lost.map(str::to_owned));
+    }
+}
+
+fn members(group: &Mapping) -> impl Iterator<Item = &str> {
+    group
+        .get("proxies")
+        .and_then(Value::as_sequence)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
 }
 
 impl SeqMap {
@@ -290,6 +330,50 @@ proxy-groups:
 "
             )
         );
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_recorded_edit_gives_the_edited_group_and_stays_small() {
+        let read = |yaml: &str| serde_yaml_ng::from_str::<Mapping>(yaml).expect("test YAML");
+        let original = read("{type: url-test, interval: 300, proxies: [a, b]}");
+        let mut change = GroupChange::default();
+        let mut group = original.clone();
+        for (edited, recorded) in [
+            (
+                "{type: fallback, proxies: [b, Mine]}",
+                "{set: {type: fallback, interval: null}, add: [Mine], remove: [a]}",
+            ),
+            (
+                "{type: fallback, proxies: [b, a, Mine]}",
+                "{set: {type: fallback, interval: null}, add: [Mine]}",
+            ),
+            ("{type: url-test, interval: 300, proxies: [a, b]}", "{}"),
+        ] {
+            let edited = read(edited);
+            change.record(&original, &group, &edited);
+            assert_eq!(
+                serde_yaml_ng::to_value(&change).expect("change"),
+                Value::from(read(recorded))
+            );
+            group = original.clone();
+            change.apply(&mut group);
+            let sorted = |group: &Mapping| {
+                let mut names: Vec<_> = members(group).map(str::to_owned).collect();
+                names.sort();
+                names
+            };
+            assert_eq!(sorted(&group), sorted(&edited));
+        }
+
+        // By now the profile has the added member itself, and no longer the removed one.
+        let mut change: GroupChange = serde_yaml_ng::from_str("{add: [b], remove: [gone]}").expect("change");
+        change.record(
+            &original,
+            &original,
+            &read("{type: url-test, interval: 300, proxies: [a]}"),
+        );
+        assert_eq!((change.add.len(), change.remove), (0, vec!["gone".into(), "b".into()]));
     }
 
     #[test]

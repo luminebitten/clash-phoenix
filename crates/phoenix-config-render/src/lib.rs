@@ -16,7 +16,7 @@ mod tun;
 pub use ad_block::{
     AdBlockSettings, BlocklistFiles, DomainSets, blocklist_id, convert_blocklist, is_ad_block_rule, is_domain,
 };
-pub use core_dialect::{CoreDialect, adapt_to_core};
+pub use core_dialect::{CoreDialect, adapt_to_core, count_included};
 pub use direct_apps::direct_app_rule;
 pub use error::ImportError;
 pub use import::{add_local_nodes, copy_routing, new_nodes};

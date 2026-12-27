@@ -174,37 +174,85 @@
     "groupsEditor": {
       "title": "Edit Proxy Groups",
       "errors": {
-        "nameRequired": "Group Name Required",
-        "nameExists": "Group Name Already Exists",
-        "membersRequired": "Choose at least one proxy or provider, or include all of them"
+        "nameRequired": "Enter a name",
+        "nameExists": "This name is already in use",
+        "membersRequired": "Choose at least one member, or include all nodes"
       },
       "fields": {
-        "type": "Group Type",
-        "name": "Group Name",
-        "icon": "Proxy Group Icon",
-        "proxies": "Use Proxies",
-        "provider": "Use Provider",
-        "healthCheckUrl": "Health Check Url",
-        "expectedStatus": "Expected Status",
-        "interval": "Interval",
-        "maxFailedTimes": "Max Failed Times",
-        "interfaceName": "Interface Name",
-        "routingMark": "Routing Mark",
-        "filter": "Filter",
-        "excludeFilter": "Exclude Filter",
-        "excludeType": "Exclude Type",
-        "includeAll": "Include All Proxies and Providers",
-        "includeAllProxies": "Include All Proxies",
-        "includeAllProviders": "Include All Providers"
+        "type": "Type",
+        "name": "Name",
+        "icon": "Icon (URL)",
+        "provider": "Providers",
+        "healthCheckUrl": "Test URL",
+        "expectedStatus": "Expected status",
+        "interval": "Test every",
+        "maxFailedTimes": "Failures before a new test",
+        "interfaceName": "Network interface",
+        "routingMark": "Routing mark",
+        "filter": "Only names that match",
+        "excludeFilter": "Except names that match",
+        "excludeType": "Leave out these node types",
+        "includeAll": "Include all nodes",
+        "includeAllProxies": "Include all nodes of the profile itself",
+        "includeAllProviders": "Include all nodes from providers"
       },
       "toggles": {
-        "lazy": "Lazy",
+        "lazy": "Test only while the group is in use",
         "disableUdp": "Disable UDP",
-        "hidden": "Hidden"
+        "hidden": "Hide on the Proxies page"
       },
       "actions": {
-        "prepend": "Prepend Group",
-        "append": "Append Group"
+        "new": "New group",
+        "back": "All groups",
+        "reset": "Undo all changes to this group",
+        "moveUp": "Move up",
+        "moveDown": "Move down"
+      },
+      "badges": {
+        "added": "Added",
+        "edited": "Edited"
+      },
+      "types": {
+        "select": "Manual choice",
+        "url-test": "Fastest node",
+        "fallback": "First that works",
+        "load-balance": "Shared load",
+        "smart": "Smart",
+        "relay": "Chain"
+      },
+      "tabs": {
+        "members": "Members",
+        "usedIn": "Used in",
+        "options": "Options"
+      },
+      "sections": {
+        "test": "Connection test",
+        "other": "Other settings"
+      },
+      "members": {
+        "groups": "Groups",
+        "builtin": "Built-in",
+        "nodes": "Nodes",
+        "selectAll": "Select all",
+        "chosen": "Selected ({{count}})",
+        "missing": "No longer in the profile"
+      },
+      "notes": {
+        "empty": "There are no groups yet.",
+        "deleted": "This group is removed when you save.",
+        "nameLocked": "The name comes from the profile.",
+        "unavailable": "Not available on the current core",
+        "smartFallback": "The current core uses the fastest node instead.",
+        "includeAll": "Nodes added to the profile later join on their own.",
+        "matches": "{{count}} of {{total}} nodes match",
+        "usedIn": "Tick the groups that should offer {{name}} as a choice.",
+        "noMembers": "Nothing selected yet.",
+        "loop": "Would create a loop"
+      },
+      "position": {
+        "label": "Place in the list",
+        "first": "First",
+        "last": "Last"
       }
     },
     "editor": {

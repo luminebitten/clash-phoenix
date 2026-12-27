@@ -174,37 +174,85 @@
     "groupsEditor": {
       "title": "Editar grupos de proxy",
       "errors": {
-        "nameRequired": "El nombre del grupo de proxy no puede estar vacío",
-        "nameExists": "El nombre del grupo de proxy ya existe",
-        "membersRequired": "Elija al menos un proxy o proveedor, o inclúyalos todos"
+        "nameRequired": "Escribe un nombre",
+        "nameExists": "Este nombre ya está en uso",
+        "membersRequired": "Elige al menos un miembro o incluye todos los nodos"
       },
       "fields": {
-        "type": "Tipo de grupo de proxy",
-        "name": "Nombre del grupo de proxy",
-        "icon": "Icono del grupo de proxy",
-        "proxies": "Incluir proxies",
-        "provider": "Incluir proveedor de proxies",
-        "healthCheckUrl": "URL de prueba de salud",
-        "expectedStatus": "Código de estado esperado",
-        "interval": "Intervalo de comprobación",
-        "maxFailedTimes": "Número máximo de fallos",
-        "interfaceName": "Nombre de la interfaz de salida",
+        "type": "Tipo",
+        "name": "Nombre",
+        "icon": "Icono (URL)",
+        "provider": "Proveedores",
+        "healthCheckUrl": "URL de prueba",
+        "expectedStatus": "Estado esperado",
+        "interval": "Probar cada",
+        "maxFailedTimes": "Fallos antes de volver a probar",
+        "interfaceName": "Interfaz de red",
         "routingMark": "Marca de enrutamiento",
-        "filter": "Filtrar nodos",
-        "excludeFilter": "Excluir nodos",
-        "excludeType": "Tipo de nodo a excluir",
-        "includeAll": "Incluir todos los proxies de salida y proveedores de proxies",
-        "includeAllProxies": "Incluir todos los proxies de salida",
-        "includeAllProviders": "Incluir todos los proveedores de proxies"
+        "filter": "Solo nombres que coincidan",
+        "excludeFilter": "Salvo nombres que coincidan",
+        "excludeType": "Excluir estos tipos de nodo",
+        "includeAll": "Incluir todos los nodos",
+        "includeAllProxies": "Incluir todos los nodos del propio perfil",
+        "includeAllProviders": "Incluir todos los nodos de los proveedores"
       },
       "toggles": {
-        "lazy": "Estado de inactividad",
+        "lazy": "Probar solo mientras el grupo esté en uso",
         "disableUdp": "Deshabilitar UDP",
-        "hidden": "Ocultar grupo de proxy"
+        "hidden": "Ocultar en la página Proxies"
       },
       "actions": {
-        "prepend": "Agregar grupo de proxy previo",
-        "append": "Agregar grupo de proxy posterior"
+        "new": "Nuevo grupo",
+        "back": "Todos los grupos",
+        "reset": "Deshacer todos los cambios de este grupo",
+        "moveUp": "Subir",
+        "moveDown": "Bajar"
+      },
+      "badges": {
+        "added": "Añadido",
+        "edited": "Editado"
+      },
+      "types": {
+        "select": "Elección manual",
+        "url-test": "Nodo más rápido",
+        "fallback": "El primero disponible",
+        "load-balance": "Carga compartida",
+        "smart": "Smart",
+        "relay": "Cadena"
+      },
+      "tabs": {
+        "members": "Miembros",
+        "usedIn": "Usado en",
+        "options": "Opciones"
+      },
+      "sections": {
+        "test": "Prueba de conexión",
+        "other": "Otros ajustes"
+      },
+      "members": {
+        "groups": "Grupos",
+        "builtin": "Integrados",
+        "nodes": "Nodos",
+        "selectAll": "Seleccionar todo",
+        "chosen": "Elegidos ({{count}})",
+        "missing": "Ya no está en el perfil"
+      },
+      "notes": {
+        "empty": "Todavía no hay grupos.",
+        "deleted": "Este grupo se eliminará al guardar.",
+        "nameLocked": "El nombre viene del perfil.",
+        "unavailable": "No disponible en el núcleo actual",
+        "smartFallback": "El núcleo actual usa el nodo más rápido en su lugar.",
+        "includeAll": "Los nodos que se añadan después al perfil se unen solos.",
+        "matches": "Coinciden {{count}} de {{total}} nodos",
+        "usedIn": "Marca los grupos que deben ofrecer {{name}} como opción.",
+        "noMembers": "Todavía no hay nada seleccionado.",
+        "loop": "Crearía un bucle"
+      },
+      "position": {
+        "label": "Lugar en la lista",
+        "first": "Primero",
+        "last": "Último"
       }
     },
     "editor": {

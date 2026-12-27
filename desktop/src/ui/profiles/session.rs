@@ -230,7 +230,8 @@ impl ProfilesPage {
                 (&mut ed.doc, uid.to_owned(), text, mode)
             }
             ActiveView::SequenceEditor(seq) => {
-                let content = match seq.content(cx) {
+                let checked = seq.check_groups().map_err(anyhow::Error::msg);
+                let content = match checked.and_then(|()| seq.content(cx)) {
                     Ok(text) => text,
                     Err(err) => {
                         seq.doc.session.error = Some(err.to_string());

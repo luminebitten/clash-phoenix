@@ -29,6 +29,8 @@ const TEST_INTERVAL: u64 = 300;
 const MATCH_STEPS: usize = 10_000;
 /// The same for all filters of a profile together. 2000 nodes in 100 groups take about a quarter of a second.
 const MATCH_TIME: Duration = Duration::from_secs(3);
+/// While a filter is being typed, the window waits for the result.
+const PREVIEW_TIME: Duration = Duration::from_millis(100);
 
 /// Keeps what a setting is for where `core` offers another way to it, and leaves the setting out
 /// where it does not.
@@ -107,6 +109,30 @@ impl Matcher {
     fn matches(&self, pattern: &Regex, name: &str) -> bool {
         !self.expired() && pattern.is_match(name).unwrap_or(false)
     }
+}
+
+/// How many of the profile's nodes get past the filters of a group that includes all of them.
+/// None if a filter is not a valid pattern.
+pub fn count_included(group: &Mapping, nodes: &[Value]) -> Option<usize> {
+    let matcher = Matcher {
+        until: Instant::now() + PREVIEW_TIME,
+    };
+    let patterns = |key| {
+        let text = group.get(key).and_then(Value::as_str).unwrap_or_default();
+        let patterns = matcher.patterns(group, key);
+        (text.is_empty() || matcher.expired() || patterns.len() == text.split('`').count()).then_some(patterns)
+    };
+    let (filters, excluded) = (patterns("filter")?, patterns("exclude-filter")?);
+    let exclude_type = group.get("exclude-type").and_then(Value::as_str).unwrap_or_default();
+    let included = |node: &&Value| {
+        let name = proxy_name(node).unwrap_or_default();
+        let kind = node.get("type").and_then(Value::as_str).map_or("", adapter_type);
+        (filters.is_empty() || filters.iter().any(|re| matcher.matches(re, name)))
+            && !excluded.iter().any(|re| matcher.matches(re, name))
+            && !exclude_type.split('|').any(|t| t.eq_ignore_ascii_case(kind))
+    };
+    let count = nodes.iter().filter(included).count();
+    Some(if matcher.expired() { nodes.len() } else { count })
 }
 
 /// Lists the nodes of the profile that Mihomo would put into each group. Clash Rust knows neither
@@ -426,7 +452,7 @@ fn connect_directly(config: &mut Mapping, networks: &[Value]) {
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "tests assert by panicking")]
 mod tests {
-    use super::{CoreDialect, HashMap, Instant, Mapping, Matcher, Value, adapt_to_core, expand_group};
+    use super::{CoreDialect, HashMap, Instant, Mapping, Matcher, Value, adapt_to_core, count_included, expand_group};
 
     fn adapted(yaml: &str, core: CoreDialect) -> Mapping {
         let mut config = mapping(yaml);
@@ -522,6 +548,29 @@ g:
             CoreDialect::ClashRs,
         );
         assert_eq!(group, mapping("{type: select, proxies: [B, A, B]}"));
+    }
+
+    #[test]
+    fn the_editor_counts_the_nodes_that_a_group_gets() {
+        let nodes = "[{name: HK 1, type: ss}, {name: HK 2, type: vless}, {name: JP, type: ss}]";
+        for (filters, count) in [
+            ("", Some(3)),
+            ("filter: HK, exclude-type: Vless|Direct", Some(1)),
+            ("filter: '(?i)jp`1$', exclude-filter: HK", Some(1)),
+            ("filter: '(HK'", None),
+        ] {
+            let group = format!("{{name: G, type: select, include-all: true, {filters}}}");
+            let list: Vec<Value> = serde_yaml_ng::from_str(nodes).expect("nodes");
+            assert_eq!(count_included(&mapping(&group), &list), count, "{filters}");
+            if let Some(count) = count {
+                let config = adapted(
+                    &format!("{{proxies: {nodes}, proxy-groups: [{group}]}}"),
+                    CoreDialect::ClashRs,
+                );
+                let members = config["proxy-groups"][0]["proxies"].as_sequence().map(Vec::len);
+                assert_eq!(members, Some(count), "{filters}");
+            }
+        }
     }
 
     #[test]

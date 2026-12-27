@@ -76,8 +76,7 @@
     "restore": "بازگردانی"
   },
   "editorModes": {
-    "visualization": "تجسم",
-    "advanced": "پیشرفته"
+    "visualization": "تجسم"
   },
   "feedback": {
     "errors": {

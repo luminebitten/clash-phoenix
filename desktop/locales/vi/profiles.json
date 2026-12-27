@@ -174,37 +174,85 @@
     "groupsEditor": {
       "title": "Sửa nhóm proxy",
       "errors": {
-        "nameRequired": "Cần nhập tên nhóm",
-        "nameExists": "Tên nhóm đã tồn tại",
-        "membersRequired": "Hãy chọn ít nhất một proxy hoặc nhà cung cấp, hoặc chọn bao gồm tất cả"
+        "nameRequired": "Nhập tên",
+        "nameExists": "Tên này đã được dùng",
+        "membersRequired": "Chọn ít nhất một thành viên hoặc bao gồm tất cả nút"
       },
       "fields": {
-        "type": "Loại nhóm",
-        "name": "Tên nhóm",
-        "icon": "Biểu tượng nhóm proxy",
-        "proxies": "Dùng proxy",
-        "provider": "Dùng nhà cung cấp",
-        "healthCheckUrl": "URL kiểm tra tình trạng",
+        "type": "Loại",
+        "name": "Tên",
+        "icon": "Biểu tượng (URL)",
+        "provider": "Nhà cung cấp",
+        "healthCheckUrl": "URL kiểm tra",
         "expectedStatus": "Trạng thái mong đợi",
-        "interval": "Chu kỳ",
-        "maxFailedTimes": "Số lần thất bại tối đa",
-        "interfaceName": "Tên giao diện mạng",
+        "interval": "Kiểm tra mỗi",
+        "maxFailedTimes": "Số lần lỗi trước khi kiểm tra lại",
+        "interfaceName": "Giao diện mạng",
         "routingMark": "Nhãn định tuyến",
-        "filter": "Bộ lọc",
-        "excludeFilter": "Bộ lọc loại trừ",
-        "excludeType": "Loại bị loại trừ",
-        "includeAll": "Bao gồm mọi proxy và nhà cung cấp",
-        "includeAllProxies": "Bao gồm mọi proxy",
-        "includeAllProviders": "Bao gồm mọi nhà cung cấp"
+        "filter": "Chỉ các tên khớp",
+        "excludeFilter": "Trừ các tên khớp",
+        "excludeType": "Bỏ qua các loại nút này",
+        "includeAll": "Bao gồm tất cả nút",
+        "includeAllProxies": "Bao gồm tất cả nút của chính cấu hình",
+        "includeAllProviders": "Bao gồm tất cả nút từ nhà cung cấp"
       },
       "toggles": {
-        "lazy": "Lười (lazy)",
+        "lazy": "Chỉ kiểm tra khi nhóm đang được dùng",
         "disableUdp": "Tắt UDP",
-        "hidden": "Ẩn"
+        "hidden": "Ẩn trên trang Proxy"
       },
       "actions": {
-        "prepend": "Chèn nhóm lên đầu",
-        "append": "Thêm nhóm vào cuối"
+        "new": "Nhóm mới",
+        "back": "Tất cả nhóm",
+        "reset": "Hoàn tác mọi thay đổi của nhóm này",
+        "moveUp": "Chuyển lên",
+        "moveDown": "Chuyển xuống"
+      },
+      "badges": {
+        "added": "Đã thêm",
+        "edited": "Đã sửa"
+      },
+      "types": {
+        "select": "Chọn thủ công",
+        "url-test": "Nút nhanh nhất",
+        "fallback": "Nút hoạt động đầu",
+        "load-balance": "Chia tải",
+        "smart": "Smart",
+        "relay": "Chuỗi"
+      },
+      "tabs": {
+        "members": "Thành viên",
+        "usedIn": "Dùng trong",
+        "options": "Tùy chọn"
+      },
+      "sections": {
+        "test": "Kiểm tra kết nối",
+        "other": "Cài đặt khác"
+      },
+      "members": {
+        "groups": "Nhóm",
+        "builtin": "Tích hợp sẵn",
+        "nodes": "Nút",
+        "selectAll": "Chọn tất cả",
+        "chosen": "Đã chọn ({{count}})",
+        "missing": "Không còn trong cấu hình"
+      },
+      "notes": {
+        "empty": "Chưa có nhóm nào.",
+        "deleted": "Nhóm này sẽ bị xóa khi bạn lưu.",
+        "nameLocked": "Tên này lấy từ cấu hình.",
+        "unavailable": "Không hỗ trợ trên core hiện tại",
+        "smartFallback": "Core hiện tại sẽ dùng nút nhanh nhất thay thế.",
+        "includeAll": "Các nút thêm vào cấu hình sau này sẽ tự động tham gia.",
+        "matches": "Khớp {{count}} trên {{total}} nút",
+        "usedIn": "Đánh dấu các nhóm nên đưa {{name}} vào danh sách chọn.",
+        "noMembers": "Chưa chọn mục nào.",
+        "loop": "Sẽ tạo vòng lặp"
+      },
+      "position": {
+        "label": "Vị trí trong danh sách",
+        "first": "Đầu tiên",
+        "last": "Cuối cùng"
       }
     },
     "editor": {
