@@ -35,8 +35,6 @@ static MACOS_SERVICE_INSTALL_MARKERS: LazyLock<Vec<String>> = LazyLock::new(|| {
             "/Library/PrivilegedHelperTools/{}.bundle",
             phoenix_service::MACOS_SERVICE_ID
         ),
-        "/Library/LaunchDaemons/io.github.clashverge.helper.plist".to_owned(),
-        "/Library/PrivilegedHelperTools/io.github.clashverge.helper".to_owned(),
     ]
 });
 
@@ -185,7 +183,7 @@ fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
 
     let uninstall_path =
-        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-verge-service-uninstall.exe")))?;
+        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-phoenix-service-uninstall.exe")))?;
 
     let status = run_maybe_elevated(&uninstall_path, true)?;
     ensure_uninstall_success(&status)
@@ -196,7 +194,7 @@ fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
 
     let uninstall_path =
-        uninstaller_tool_path(|| Ok(std::env::current_exe()?.with_file_name("clash-verge-service-uninstall")))?;
+        uninstaller_tool_path(|| Ok(std::env::current_exe()?.with_file_name("clash-phoenix-service-uninstall")))?;
 
     let elevator = crate::utils::help::linux_elevator();
     let status = if linux_running_as_root() {
@@ -241,7 +239,7 @@ fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
 
     let uninstall_path =
-        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-verge-service-uninstall")))?;
+        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-phoenix-service-uninstall")))?;
 
     let uninstall_shell: String = uninstall_path.to_string_lossy().into_owned();
 
@@ -278,7 +276,7 @@ fn install_service() -> Result<()> {
 }
 
 fn invoke_service_install(cores: &[phoenix_service::management::CoreSource], core_only: bool) -> Result<()> {
-    let name = format!("clash-verge-service-install{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("clash-phoenix-service-install{}", std::env::consts::EXE_SUFFIX);
     #[cfg(target_os = "linux")]
     let installer = std::env::current_exe()?.with_file_name(&name);
     #[cfg(not(target_os = "linux"))]
@@ -352,16 +350,4 @@ pub(crate) fn run_privileged_service_action(action: PendingAction) -> Result<()>
         PendingAction::ForceReinstall => (install_service, "force reinstall service"),
     };
     tokio::task::block_in_place(operation).with_context(|| format!("{label} failed"))
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-    #[test]
-    fn legacy_socket_alone_is_not_install_evidence() {
-        assert!(
-            !super::MACOS_SERVICE_INSTALL_MARKERS
-                .iter()
-                .any(|marker| marker == "/tmp/verge/clash-verge-service.sock")
-        );
-    }
 }

@@ -79,6 +79,6 @@ cargo xtask package
 
 ## 크레딧
 
-[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)의 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)에서 출발했어요. [Mihomo](https://github.com/MetaCubeX/mihomo), [phoenix-service](../crates/phoenix-service), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Maple Mono](https://github.com/subframe7536/maple-font)를 사용해요. 기본 테마는 [Rosé Pine](https://rosepinetheme.com/en/palette/) 등의 팔레트를 써요. 모든 출처와 전체 라이선스 및 저작권 표시는 [docs/NOTICE.md](NOTICE.md)에 있어요.
+[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)의 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)에서 출발했어요. [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Maple Mono](https://github.com/subframe7536/maple-font)를 사용해요. 기본 테마는 [Rosé Pine](https://rosepinetheme.com/en/palette/) 등의 팔레트를 써요. 모든 출처와 전체 라이선스 및 저작권 표시는 [docs/NOTICE.md](NOTICE.md)에 있어요.
 
 [개인정보 처리방침](../PRIVACY.md) · [기여하기](../CONTRIBUTING.md) · [변경 이력](../Changelog.md) · [GPL-3.0](../LICENSE)

@@ -86,8 +86,8 @@ changes, a package name, a base/head pair or the entire workspace.
 | Lint | `cargo clippy --workspace --locked --all-targets -- -D warnings` |
 | Cross-target verification | `cargo xtask check cross --target TRIPLE` |
 
-CI cross-lints macOS code from Linux. Changes to `phoenix-service` also run native
-tests on Windows, Linux and macOS. `MACOS_RUNNER` is reserved for packaging.
+Pull requests and CI lint the macOS code from a Linux runner. `MACOS_RUNNER` is
+reserved for macOS packaging builds rather than lint/test runs.
 
 For service fixes, compare upstream changes since the [imported revision](docs/NOTICE.md#runtime-components)
 and port the relevant code and tests into `crates/phoenix-service`. Preserve Phoenix's

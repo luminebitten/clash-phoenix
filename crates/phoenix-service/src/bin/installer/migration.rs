@@ -1,6 +1,6 @@
-//! Retire the old registration only after the replacement succeeded. Leave the old
-//! state and binaries alone. An old uninstaller would also delete Verge's cores.
-use anyhow::{Result, ensure};
+//! Part with the service shared with Clash Verge only after the replacement succeeded.
+//! Leave its binaries alone. An old uninstaller would also delete Verge's cores.
+use anyhow::{Context as _, Result, ensure};
 use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
@@ -33,18 +33,38 @@ fn is_verge_process(executable: &str) -> bool {
     )
 }
 
-// An idle service can lack an owner record. Only NSIS can then prove an upgrade
-// by finding the previous Phoenix payload beside the new installer.
-fn may_retire(previous_bundle: bool, owner: Option<&Path>, verge: Result<Verge>) -> Result<bool> {
-    let phoenix = match owner {
-        Some(path) => path.is_absolute() && path.ends_with(phoenix_service::MACOS_APP_BUNDLE_ID),
-        None => previous_bundle,
-    };
-    Ok(phoenix && verge? == Verge::Absent)
+#[derive(Debug, PartialEq, Eq)]
+enum Parting {
+    Keep,
+    /// Stop the core that Phoenix left running and leave the service to Verge.
+    Release,
+    Retire,
 }
 
-fn eligible(state: &Path, previous_bundle: bool) -> Result<bool> {
-    let path = state.join("active-owner.json");
+// A normal stop clears the owner record, so one that names Phoenix means its core outlived it
+// and would compete with the new core for ports and TUN, also after a restart of the service.
+// Without a record, only NSIS can prove an upgrade by finding the previous Phoenix payload
+// beside the new installer.
+fn parting(previous_bundle: bool, owner: Option<&Path>, verge: Result<Verge>) -> Result<Parting> {
+    let owned = match owner {
+        Some(path) if path.is_absolute() && path.ends_with(phoenix_service::MACOS_APP_BUNDLE_ID) => true,
+        None if previous_bundle => false,
+        _ => return Ok(Parting::Keep),
+    };
+    Ok(match verge {
+        Ok(Verge::Absent) => Parting::Retire,
+        _ if owned => Parting::Release,
+        Ok(_) => Parting::Keep,
+        Err(error) => return Err(error),
+    })
+}
+
+fn owner_record(state: &Path) -> PathBuf {
+    state.join("active-owner.json")
+}
+
+fn plan(state: &Path, previous_bundle: bool) -> Result<Parting> {
+    let path = owner_record(state);
     let owner = match std::fs::symlink_metadata(&path) {
         Ok(metadata) => {
             ensure!(
@@ -60,7 +80,22 @@ fn eligible(state: &Path, previous_bundle: bool) -> Result<bool> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(error.into()),
     };
-    may_retire(previous_bundle, owner.as_deref(), platform::verge_presence())
+    parting(previous_bundle, owner.as_deref(), platform::verge_presence())
+}
+
+/// Decide again once the service is stopped, because Verge may have claimed it in between, and
+/// forget the owner: a service that Verge runs later would start the core of Phoenix again.
+fn settle(state: &Path, previous_bundle: bool) -> Result<Parting> {
+    let parting = plan(state, previous_bundle)?;
+    if parting != Parting::Keep {
+        match std::fs::remove_file(owner_record(state)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(error).context("cannot clear the shared owner record");
+            }
+            _ => {}
+        }
+    }
+    Ok(parting)
 }
 
 fn check_profiles(directory: &Path, check: impl Fn(&Path) -> Result<Verge>) -> Result<Verge> {
@@ -76,11 +111,11 @@ fn check_profiles(directory: &Path, check: impl Fn(&Path) -> Result<Verge>) -> R
     Ok(Verge::Absent)
 }
 
-pub(super) fn retire_shared_service() {
+pub(super) fn part_with_shared_service() {
     if !cfg!(feature = "test")
-        && let Err(error) = platform::retire()
+        && let Err(error) = platform::part()
     {
-        eprintln!("Could not retire the shared Clash Verge service: {error:#}");
+        eprintln!("Could not part with the shared Clash Verge service: {error:#}");
     }
 }
 
@@ -92,14 +127,25 @@ mod tests {
     fn only_a_phoenix_upgrade_with_no_sign_of_verge_can_retire_the_shared_service() -> Result<()> {
         let phoenix = std::env::temp_dir().join(phoenix_service::MACOS_APP_BUNDLE_ID);
         let other = std::env::temp_dir().join(VERGE_ID);
-        assert!(may_retire(false, Some(&phoenix), Ok(Verge::Absent))?);
-        assert!(may_retire(true, None, Ok(Verge::Absent))?);
-        assert!(!may_retire(false, None, Ok(Verge::Absent))?);
-        assert!(!may_retire(true, Some(&other), Ok(Verge::Absent))?);
+        assert_eq!(parting(false, Some(&phoenix), Ok(Verge::Absent))?, Parting::Retire);
+        assert_eq!(parting(true, None, Ok(Verge::Absent))?, Parting::Retire);
+        assert_eq!(parting(false, None, Ok(Verge::Absent))?, Parting::Keep);
+        assert_eq!(parting(true, Some(&other), Ok(Verge::Absent))?, Parting::Keep);
+        assert!(parting(true, None, Err(anyhow::anyhow!("incomplete scan"))).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_core_phoenix_left_running_is_stopped_even_if_verge_keeps_the_service() -> Result<()> {
+        let phoenix = std::env::temp_dir().join(phoenix_service::MACOS_APP_BUNDLE_ID);
+        let other = std::env::temp_dir().join(VERGE_ID);
         for presence in [Verge::Installed, Verge::Running, Verge::Data] {
-            assert!(!may_retire(true, Some(&phoenix), Ok(presence))?);
+            assert_eq!(parting(true, Some(&phoenix), Ok(presence))?, Parting::Release);
         }
-        assert!(may_retire(true, Some(&phoenix), Err(anyhow::anyhow!("incomplete scan"))).is_err());
+        let unknown = Err(anyhow::anyhow!("incomplete scan"));
+        assert_eq!(parting(false, Some(&phoenix), unknown)?, Parting::Release);
+        assert_eq!(parting(true, None, Ok(Verge::Data))?, Parting::Keep);
+        assert_eq!(parting(true, Some(&other), Ok(Verge::Running))?, Parting::Keep);
         Ok(())
     }
 

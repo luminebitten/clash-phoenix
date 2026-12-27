@@ -317,8 +317,12 @@ pub(super) fn plan(members: &[Member], paths: Vec<String>, options: &PlanOptions
 
     let mut crates = Vec::new();
     let mut unavailable = Vec::new();
-    // Service IPC and installation need native macOS tests even on a scoped pull request.
-    let systems = ["ubuntu-22.04", "windows-latest", "macos-latest"];
+    // Hosted macOS runners often have no capacity, so they must not gate pull requests.
+    let systems: &[_] = if options.deep {
+        &["ubuntu-22.04", "windows-latest", "macos-15-intel"]
+    } else {
+        &["ubuntu-22.04", "windows-latest"]
+    };
     let mut matrix: Vec<_> = systems
         .iter()
         .map(|os| MatrixEntry {
@@ -331,13 +335,8 @@ pub(super) fn plan(members: &[Member], paths: Vec<String>, options: &PlanOptions
             continue;
         }
         let platform = member.platform()?;
-        let count = match platform {
-            Platform::Linux => 1,
-            _ if options.deep || member.name == SERVICE => systems.len(),
-            Platform::Native => 2,
-            Platform::Portable => 1,
-        };
-        for entry in matrix.iter_mut().take(count) {
+        let everywhere = platform == Platform::Native || (options.deep && platform == Platform::Portable);
+        for entry in matrix.iter_mut().take(if everywhere { systems.len() } else { 1 }) {
             entry.packages.push(member.name.clone());
         }
         if platform == Platform::Linux && host != "linux" {
@@ -495,25 +494,8 @@ pub(super) mod tests {
         let paths = paths.map(str::to_owned).to_vec();
         assert_eq!(
             matrix(plan(&fixture(), paths, &deep, "linux")?),
-            ["ubuntu-22.04", "windows-latest", "macos-latest"].map(|os| (os, "leaf leaf-extra".to_owned()))
+            ["ubuntu-22.04", "windows-latest", "macos-15-intel"].map(|os| (os, "leaf leaf-extra".to_owned()))
         );
-        Ok(())
-    }
-
-    #[test]
-    fn service_changes_always_run_native_tests_on_macos() -> Result<()> {
-        let mut members = fixture();
-        members.push(member(SERVICE, "crates/phoenix-service", Some("native"), &[]));
-        for paths in [
-            vec!["crates/phoenix-service/src/execution.rs"],
-            vec!["crates/leaf/src/lib.rs", "crates/phoenix-service/tests/moved.rs"],
-        ] {
-            let paths = paths.into_iter().map(str::to_owned).collect();
-            let plan = plan(&members, paths, &PlanOptions::default(), "windows")?;
-            assert_eq!(plan.matrix.len(), 3);
-            assert_eq!(plan.matrix[2].os, "macos-latest");
-            assert_eq!(plan.matrix[2].packages, [SERVICE]);
-        }
         Ok(())
     }
 

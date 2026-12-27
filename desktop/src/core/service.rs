@@ -30,15 +30,12 @@ use std::{
     time::Duration,
 };
 
-mod coexistence;
 mod geo;
 mod install;
 mod owner;
 mod providers;
 mod runtime_files;
 
-#[cfg(any(windows, test))]
-pub(super) use coexistence::SharedCoreInUse;
 pub(crate) use geo::sync_runtime_geo_by_service;
 #[cfg(target_os = "windows")]
 pub(super) use install::run_maybe_elevated;
@@ -290,13 +287,6 @@ async fn start_with_existing_service(runtime: &RuntimeSnapshot, capabilities: Se
         proposed_session_token: generate_service_session_token()?,
         macos_proxy: None,
     };
-    // The Service replaces whatever core it is running, so ask last.
-    coexistence::claim_core_start(&credentials, &request.proposed_session_token)
-        .await
-        .inspect_err(|_| {
-            tracing::Span::current().record("outcome", "not-claimed");
-        })?;
-
     let response = match phoenix_service::start_clash(&credentials, &request).await {
         Ok(response) => response,
         Err(error) => {
@@ -471,7 +461,6 @@ pub(super) async fn stop_core_by_service() -> Result<()> {
     }
 
     clear_active_service_session();
-    coexistence::forget_session().await;
     tracing::Span::current().record("outcome", "stopped");
     logging!(info, Type::Service, "服务成功停止核心");
     Ok(())
@@ -558,11 +547,6 @@ pub(crate) const fn ipc_config() -> phoenix_service::IpcConfig {
     }
 }
 
-/// Lets callers refuse before they stop a core for an uninstall that will not happen.
-pub(super) async fn ensure_uninstall_allowed() -> Result<()> {
-    coexistence::ensure_change_allowed(PendingAction::Uninstall).await
-}
-
 /// Returns what the Service said it supports, so that its session need not ask again.
 /// Leaves the tray menu alone: the selection restore after a start redraws it with its groups.
 async fn confirm_for_core_start() -> Result<ServiceCapabilities> {
@@ -589,7 +573,6 @@ async fn confirm_for_core_start() -> Result<ServiceCapabilities> {
 pub(crate) async fn change_service(action: PendingAction) -> Result<()> {
     // Box the large operation future once instead of carrying it in every caller.
     let change = Box::pin(async move {
-        coexistence::ensure_change_allowed(action).await?;
         // Atomically record the request and capture the Sidecar allowance it clears.
         let sidecar_allowed_before = RUN_STATE.request_action(action);
 
@@ -701,7 +684,7 @@ mod tests {
                 &store,
                 super::ServiceStartRefusal {
                     code: code as u16,
-                    core_path: "/fixture/service-core/verge-mihomo".into(),
+                    core_path: "/fixture/service-core/phoenix-mihomo".into(),
                     message: "no administrator-approved copy is installed".into(),
                 },
             );
@@ -727,7 +710,7 @@ mod tests {
             &store,
             super::ServiceStartRefusal {
                 code: phoenix_service::ServiceErrorCode::ProxyClearFailed as u16,
-                core_path: "/fixture/service-core/verge-mihomo".into(),
+                core_path: "/fixture/service-core/phoenix-mihomo".into(),
                 message: "SystemConfiguration operation failed: lock preferences (status 3002)".into(),
             },
         );

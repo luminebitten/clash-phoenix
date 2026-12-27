@@ -79,6 +79,6 @@ cargo xtask package
 
 ## منابع و قدردانی
 
-شروع‌شده از [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) در کامیت [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). از [Mihomo](https://github.com/MetaCubeX/mihomo)، [phoenix-service](../crates/phoenix-service)، [GPUI](https://github.com/zed-industries/gpui)، [GPUI Component](https://github.com/longbridge/gpui-component) و [Maple Mono](https://github.com/subframe7536/maple-font) استفاده می‌کند. تم‌های داخلی از پالت رنگ [Rosé Pine](https://rosepinetheme.com/en/palette/) و چند پالت دیگر استفاده می‌کنند. همهٔ منابع، همراه با متن کامل مجوزها و قدردانی‌ها، در [docs/NOTICE.md](NOTICE.md) آمده‌اند.
+شروع‌شده از [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) در کامیت [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). از [Mihomo](https://github.com/MetaCubeX/mihomo)، [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)، [GPUI](https://github.com/zed-industries/gpui)، [GPUI Component](https://github.com/longbridge/gpui-component) و [Maple Mono](https://github.com/subframe7536/maple-font) استفاده می‌کند. تم‌های داخلی از پالت رنگ [Rosé Pine](https://rosepinetheme.com/en/palette/) و چند پالت دیگر استفاده می‌کنند. همهٔ منابع، همراه با متن کامل مجوزها و قدردانی‌ها، در [docs/NOTICE.md](NOTICE.md) آمده‌اند.
 
 [حریم خصوصی](../PRIVACY.md) · [مشارکت](../CONTRIBUTING.md) · [تغییرات](../Changelog.md) · [GPL-3.0](../LICENSE)

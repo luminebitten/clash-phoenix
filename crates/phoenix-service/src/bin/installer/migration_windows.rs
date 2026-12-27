@@ -1,4 +1,4 @@
-use super::{OLD_SLUG, VERGE_ID, Verge, check_profiles, eligible, is_verge_process};
+use super::{OLD_SLUG, Parting, VERGE_ID, Verge, check_profiles, is_verge_process, plan, settle};
 use anyhow::{Context as _, Result, ensure};
 use platform_lib::{
     Error as ServiceError,
@@ -61,27 +61,38 @@ pub(in super::super) fn upgrade_settings() -> Result<Option<(ServiceStartType, b
     Ok(Some((service.query_config()?.start_type, running)))
 }
 
-pub(super) fn retire() -> Result<()> {
+pub(super) fn part() -> Result<()> {
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
-    let Some(service) = registration(&manager, OLD_SERVICE, ServiceAccess::STOP | ServiceAccess::DELETE)? else {
+    let access = ServiceAccess::START | ServiceAccess::STOP | ServiceAccess::DELETE;
+    let Some(service) = registration(&manager, OLD_SERVICE, access)? else {
         return Ok(());
     };
     let state = phoenix_service::service_paths()?
         .persistent_state_dir()
         .with_file_name(OLD_SLUG);
-    let image = service.query_config()?.executable_path;
+    let config = service.query_config()?;
     let expected = state.join("bin").join("clash-verge-service.exe");
-    if !image
+    if !config
+        .executable_path
         .to_string_lossy()
         .trim_matches('"')
         .eq_ignore_ascii_case(&expected.to_string_lossy())
-        || !eligible(&state, previous_bundle()?)?
     {
         return Ok(());
     }
+    let previous_bundle = previous_bundle()?;
+    if plan(&state, previous_bundle)? == Parting::Keep {
+        return Ok(());
+    }
+    let running = service.query_status()?.current_state == ServiceState::Running;
     super::super::stop_windows_service(&service)?;
-    service.delete()?;
-    Ok(())
+    let settled = settle(&state, previous_bundle);
+    if matches!(settled, Ok(Parting::Retire)) {
+        service.delete()?;
+    } else if running && config.start_type != ServiceStartType::Disabled {
+        service.start(&Vec::<&std::ffi::OsStr>::new())?;
+    }
+    settled.map(drop)
 }
 
 fn known_folder(id: &windows_sys::core::GUID) -> Result<PathBuf> {

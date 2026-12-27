@@ -185,7 +185,7 @@ async fn init_tray() -> bool {
                 if !WindowManager::has_main_window() {
                     WindowManager::show_main_window().await;
                 }
-                crate::desktop::notice(format!("System tray is unavailable: {err:#}"), true);
+                crate::desktop::notice(format!("System tray is unavailable: {err:#}"), crate::ui::Tone::Error);
             }
             false
         }

@@ -156,10 +156,6 @@ async fn run_service_start_with_sidecar_fallback(
     let Err(error) = start_service().await else {
         return Ok(());
     };
-    // Another client's core is no service fault: a Sidecar would clash with it and a repair stop it.
-    if error.is::<crate::core::service::SharedCoreInUse>() {
-        return Err(error);
-    }
     let refusal = error.downcast_ref::<crate::core::service::ServiceStartRefusal>();
     let location_refused =
         refusal.is_some_and(|refusal| refusal.code == phoenix_service::ServiceErrorCode::InvalidInstallLocation as u16);
@@ -393,7 +389,6 @@ impl CoreManager {
         let _config_write = Config::lock_config_write().await;
         let _life = self.lifecycle_lock.lock().await;
 
-        crate::core::service::ensure_uninstall_allowed().await?;
         self.controlled_stop_core_inner().await?;
 
         let result = run_uninstall_transition(
@@ -1223,19 +1218,19 @@ mod tests {
 
         let served = ["render", "validate", "persist", "restart", "proxy"];
         for (fail_at, expected_steps, expected_core) in [
-            (None, &served[..], "verge-mihomo-alpha"),
+            (None, &served[..], "phoenix-mihomo-alpha"),
             // The new core already serves, so a failed system proxy does not undo the choice.
-            (Some("proxy"), &served[..], "verge-mihomo-alpha"),
-            (Some("validate"), &served[..2], "verge-mihomo"),
-            (Some("persist"), &served[..3], "verge-mihomo"),
+            (Some("proxy"), &served[..], "phoenix-mihomo-alpha"),
+            (Some("validate"), &served[..2], "phoenix-mihomo"),
+            (Some("persist"), &served[..3], "phoenix-mihomo"),
             (
                 Some("restart"),
                 &["render", "validate", "persist", "restart", "recover"][..],
-                "verge-mihomo",
+                "phoenix-mihomo",
             ),
         ] {
             let verge = Draft::new(IVerge {
-                clash_core: Some("verge-mihomo".into()),
+                clash_core: Some("phoenix-mihomo".into()),
                 ..IVerge::default()
             });
             let runtime = Draft::new(FakeEnv::runtime("old"));
@@ -1245,10 +1240,10 @@ mod tests {
             let result = run_core_change_transition(
                 ConfigTransaction::begin_in(env.clone(), &runtime, vec![&verge])?,
                 &verge,
-                &"verge-mihomo-alpha".into(),
+                &"phoenix-mihomo-alpha".into(),
                 async || {
-                    assert_eq!(core().as_deref(), Some("verge-mihomo-alpha"));
-                    assert_eq!(verge.data_arc().clash_core.as_deref(), Some("verge-mihomo"));
+                    assert_eq!(core().as_deref(), Some("phoenix-mihomo-alpha"));
+                    assert_eq!(verge.data_arc().clash_core.as_deref(), Some("phoenix-mihomo"));
                     env.step("persist")
                 },
                 async || {
@@ -1257,7 +1252,11 @@ mod tests {
                     env.step("proxy")
                 },
                 async || {
-                    assert_eq!(core().as_deref(), Some("verge-mihomo"), "recovery starts the old core");
+                    assert_eq!(
+                        core().as_deref(),
+                        Some("phoenix-mihomo"),
+                        "recovery starts the old core"
+                    );
                     env.step("recover")
                 },
             )
@@ -1270,7 +1269,7 @@ mod tests {
                 if changed {
                     assert_eq!(
                         format!("{error:#}"),
-                        "the core was switched to verge-mihomo-alpha, but the system proxy could not be restored: \
+                        "the core was switched to phoenix-mihomo-alpha, but the system proxy could not be restored: \
                          proxy failed"
                     );
                 }
@@ -1288,7 +1287,7 @@ mod tests {
                 .config
                 .as_ref()
                 .and_then(|config| config.get("mode").cloned());
-            let expected_mode = if expected_core == "verge-mihomo-alpha" {
+            let expected_mode = if expected_core == "phoenix-mihomo-alpha" {
                 "new"
             } else {
                 "old"
@@ -1429,7 +1428,7 @@ mod tests {
                 || async {
                     Err(crate::core::service::ServiceStartRefusal {
                         code: phoenix_service::ServiceErrorCode::InvalidInstallLocation as u16,
-                        core_path: "verge-mihomo.exe".into(),
+                        core_path: "phoenix-mihomo.exe".into(),
                         message: "no administrator-approved copy is installed".into(),
                     }
                     .into())
@@ -1455,19 +1454,6 @@ mod tests {
                 assert!(result.is_err_and(|error| format!("{error:#}").contains("another core is running")));
             }
         }
-    }
-
-    #[tokio::test]
-    async fn another_clients_core_neither_starts_a_sidecar_nor_asks_for_a_repair() {
-        let result = super::run_service_start_with_sidecar_fallback(
-            || async { Err(anyhow::Error::from(crate::core::service::SharedCoreInUse).context("already running")) },
-            || async { unreachable!("the service was already asked") },
-            |_| async { unreachable!("a second core would clash") },
-            |_| unreachable!("a repair would stop the other client's core"),
-        )
-        .await;
-
-        assert!(result.is_err_and(|error| error.is::<crate::core::service::SharedCoreInUse>()));
     }
 
     #[test]

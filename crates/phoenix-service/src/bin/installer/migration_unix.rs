@@ -1,4 +1,4 @@
-use super::{OLD_SLUG, VERGE_ID, Verge, check_profiles, eligible, is_verge_process};
+use super::{OLD_SLUG, Parting, VERGE_ID, Verge, check_profiles, is_verge_process, plan, settle};
 use crate::shared::run_command;
 use anyhow::{Result, ensure};
 use std::{path::Path, process::Command};
@@ -86,7 +86,7 @@ fn owns_registration(path: &Path, command: &str) -> Result<bool> {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn retire() -> Result<()> {
+pub(super) fn part() -> Result<()> {
     let state = Path::new("/var/lib").join(OLD_SLUG);
     let openrc = crate::shared::openrc_booted();
     let unit = format!("{OLD_SLUG}.service");
@@ -102,37 +102,65 @@ pub(super) fn retire() -> Result<()> {
             format!("ExecStart={}", image.display()),
         )
     };
-    if !owns_registration(&file, &command)? || !eligible(&state, false)? {
+    if !owns_registration(&file, &command)? {
         return Ok(());
     }
-    if openrc {
-        run_command("rc-service", &[OLD_SLUG, "stop"], false)?;
-        if Path::new("/etc/runlevels/default").join(OLD_SLUG).try_exists()? {
+    if plan(&state, false)? == Parting::Keep {
+        return Ok(());
+    }
+    let (manager, stop, start, query) = if openrc {
+        (
+            "rc-service",
+            [OLD_SLUG, "stop"],
+            [OLD_SLUG, "start"],
+            [OLD_SLUG, "status"],
+        )
+    } else {
+        ("systemctl", ["stop", &unit], ["start", &unit], ["is-active", &unit])
+    };
+    let running = Command::new(manager).args(query).output()?.status.success();
+    if running {
+        run_command(manager, &stop, false)?;
+    }
+    let settled = settle(&state, false);
+    if matches!(settled, Ok(Parting::Retire)) {
+        if !openrc {
+            run_command("systemctl", &["disable", &unit], false)?;
+        } else if Path::new("/etc/runlevels/default").join(OLD_SLUG).try_exists()? {
             run_command("rc-update", &["del", OLD_SLUG, "default"], false)?;
         }
-    } else {
-        run_command("systemctl", &["disable", "--now", &unit], false)?;
+        std::fs::remove_file(file)?;
+        if !openrc {
+            run_command("systemctl", &["daemon-reload"], false)?;
+        }
+    } else if running {
+        run_command(manager, &start, false)?;
     }
-    std::fs::remove_file(file)?;
-    if !openrc {
-        run_command("systemctl", &["daemon-reload"], false)?;
-    }
-    Ok(())
+    settled.map(drop)
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn retire() -> Result<()> {
+pub(super) fn part() -> Result<()> {
     let state = Path::new("/Library/Application Support").join(OLD_SLUG);
     let id = format!("{VERGE_ID}.service");
     let file = Path::new("/Library/LaunchDaemons").join(format!("{id}.plist"));
     let program = format!("<string>/Library/PrivilegedHelperTools/{id}.bundle/Contents/MacOS/{OLD_SLUG}</string>");
-    if !owns_registration(&file, &program)? || !eligible(&state, false)? {
+    if !owns_registration(&file, &program)? {
+        return Ok(());
+    }
+    if plan(&state, false)? == Parting::Keep {
         return Ok(());
     }
     let target = format!("system/{id}");
-    if crate::probe_launchd_service(&target, false)? == crate::LaunchdInstallPlan::Bootout {
+    let loaded = crate::probe_launchd_service(&target, false)? == crate::LaunchdInstallPlan::Bootout;
+    if loaded {
         run_command("launchctl", &["bootout", &target], false)?;
     }
-    std::fs::remove_file(file)?;
-    Ok(())
+    let settled = settle(&state, false);
+    if matches!(settled, Ok(Parting::Retire)) {
+        std::fs::remove_file(file)?;
+    } else if loaded {
+        run_command("launchctl", &["bootstrap", "system", &file.to_string_lossy()], false)?;
+    }
+    settled.map(drop)
 }

@@ -100,10 +100,28 @@ pub fn clash_core_path(core: &str) -> Result<PathBuf> {
     }
 }
 
+/// Keeps a downloaded core from before cores were named after Phoenix.
+pub fn rename_downloaded_core(core: &str) -> Result<()> {
+    let target = clash_core_path(core)?;
+    let earlier = target.with_file_name(earlier_core_file(core));
+    if earlier.is_file() && !target.exists() {
+        fs::rename(earlier, target)?;
+    }
+    Ok(())
+}
+
+fn earlier_core_file(core: &str) -> String {
+    format!(
+        "{}{}",
+        core.replacen("phoenix-", "verge-", 1),
+        std::env::consts::EXE_SUFFIX
+    )
+}
+
 /// Earlier versions bundled every core beside the app, and an in-place Windows upgrade leaves it there.
 pub fn adopt_legacy_core(core: &str) -> Result<()> {
     let target = clash_core_path(core)?;
-    let legacy = std::env::current_exe()?.with_file_name(format!("{core}{}", std::env::consts::EXE_SUFFIX));
+    let legacy = std::env::current_exe()?.with_file_name(earlier_core_file(core));
     anyhow::ensure!(legacy.is_file(), "no bundled copy of {core}");
     if let Some(directory) = target.parent() {
         fs::create_dir_all(directory)?;
@@ -196,21 +214,16 @@ pub fn clash_verge_home_dir() -> Option<PathBuf> {
     ::dirs::data_dir().map(|root| root.join(CLASH_VERGE_APP_ID))
 }
 
-/// Tokens of the service sessions whose core may still be running after this process is gone.
-pub fn service_session_path() -> Result<PathBuf> {
-    Ok(app_home_dir()?.join(".service-session"))
-}
-
 #[cfg(target_os = "macos")]
 pub fn service_path() -> Result<PathBuf> {
     let res_dir = app_resources_dir()?;
-    Ok(res_dir.join("clash-verge-service"))
+    Ok(res_dir.join("clash-phoenix-service"))
 }
 
 #[cfg(windows)]
 pub fn service_path() -> Result<PathBuf> {
     let res_dir = app_resources_dir()?;
-    Ok(res_dir.join("clash-verge-service.exe"))
+    Ok(res_dir.join("clash-phoenix-service.exe"))
 }
 
 pub fn sidecar_log_dir() -> Result<PathBuf> {

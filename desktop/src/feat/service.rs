@@ -85,7 +85,7 @@ mod tests {
                         service_sha256: String::new(),
                         protocol: ProtocolInfo::current(),
                         cores: vec![CoreInspection {
-                            name: "verge-mihomo.exe".into(),
+                            name: "phoenix-mihomo.exe".into(),
                             availability,
                         }],
                         core_busy: false,
@@ -106,7 +106,7 @@ mod tests {
                 assert_eq!(
                     result.expect("Sidecar took over"),
                     ServiceInstallOutcome::Sidecar {
-                        reason: format!("verge-mihomo.exe: {reason}")
+                        reason: format!("phoenix-mihomo.exe: {reason}")
                     }
                 );
             } else {

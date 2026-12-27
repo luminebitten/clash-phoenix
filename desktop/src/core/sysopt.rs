@@ -1,6 +1,9 @@
 use crate::{
     config::{Config, MixedPort},
-    core::proxy_control::{self, SystemProxyStateUnknown},
+    core::{
+        clash_verge,
+        proxy_control::{self, SystemProxyStateUnknown},
+    },
     singleton,
     utils::server,
 };
@@ -255,6 +258,26 @@ async fn current_os_proxy_state(sys: Sysproxy, auto: Autoproxy) -> OsProxyState 
         })
 }
 
+/// The port the system proxy was last turned on for, unless it has been turned off since.
+fn applied_port((sys, _): &(Sysproxy, Autoproxy)) -> Option<u16> {
+    sys.enable.then_some(sys.port)
+}
+
+/// Turning the proxy off must not cut off Clash Verge while that manages the system proxy.
+async fn clash_verge_uses_system_proxy(applied_port: Option<u16>) -> bool {
+    let theirs = tokio::task::spawn_blocking(move || clash_verge::uses_system_proxy(applied_port))
+        .await
+        .unwrap_or(false);
+    if theirs {
+        logging!(
+            info,
+            Type::Core,
+            "Clash Verge manages the system proxy; leaving it alone"
+        );
+    }
+    theirs
+}
+
 pub(crate) struct Sysopt {
     // Owns the proxy target pair; every reader and writer goes through this lock.
     proxy_state_lock: TokioMutex<(Sysproxy, Autoproxy)>,
@@ -413,6 +436,7 @@ impl Sysopt {
             verge.proxy_host.as_deref().unwrap_or("127.0.0.1"),
             verge.enable_proxy_guard.unwrap_or_default(),
         );
+        let applied_port = applied_port(&proxy_state);
 
         let (sys, auto, guard_type) = {
             let (sys, auto) = &mut *proxy_state;
@@ -460,6 +484,11 @@ impl Sysopt {
             && drained
             && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
         {
+            guard.set_guard_type(guard_type);
+            return Ok(());
+        }
+
+        if !sys_enable && clash_verge_uses_system_proxy(applied_port).await {
             guard.set_guard_type(guard_type);
             return Ok(());
         }
@@ -532,6 +561,8 @@ impl Sysopt {
         let guard = self.guard.lock().await;
         let drained = Self::drain_guard(&guard).await;
 
+        let applied_port = applied_port(&proxy_state);
+
         // 直接关闭所有代理
         let (sys, auto) = {
             let (sys, auto) = &mut *proxy_state;
@@ -545,6 +576,10 @@ impl Sysopt {
             && drained
             && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
         {
+            return Ok(());
+        }
+
+        if clash_verge_uses_system_proxy(applied_port).await {
             return Ok(());
         }
 

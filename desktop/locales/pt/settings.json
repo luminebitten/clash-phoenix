@@ -313,7 +313,8 @@
         "saved": "Configurações de porta salvas",
         "saveFailed": "Falha ao salvar as configurações de porta",
         "automaticFallback": "A porta {{oldPort}} estava em uso, então esta sessão é executada em {{newPort}}. Sua configuração não foi alterada e {{oldPort}} será tentada novamente na próxima inicialização.",
-        "automaticFallbackFailed": "Falha no fallback automático da porta mista do proxy: {{error}}"
+        "automaticFallbackFailed": "Falha no fallback automático da porta mista do proxy: {{error}}",
+        "sharedWithClashVerge": "O Clash Verge está aberto e usa a mesma porta de proxy ({{port}}). Altere a porta em um dos aplicativos para que ambos funcionem."
       }
     },
     "clashCore": {

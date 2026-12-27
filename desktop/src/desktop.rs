@@ -4,7 +4,7 @@ use crate::{
     config::Config,
     core::{handle::Handle, hotkey::Hotkey, lightweight, logger::Logger, notification::FrontendEvent},
     feat,
-    ui::{Snapshot, Store, Workspace},
+    ui::{Snapshot, Store, Tone, Workspace},
     utils::{
         dirs, resolve, server, startup,
         window_manager::{WindowManager, WindowState},
@@ -84,7 +84,7 @@ enum Event {
     Titlebar,
     SystemSettings(bool),
     TestList,
-    Notice(String, bool),
+    Notice(String, Tone),
     SystemNotification(gpui::SystemNotification),
     Exit { restart: bool },
 }
@@ -182,8 +182,8 @@ pub(crate) fn publish(event: FrontendEvent) {
     let _ = send(Event::Changed(event));
 }
 
-pub(crate) fn notice(message: String, error: bool) {
-    let _ = send(Event::Notice(message, error));
+pub(crate) fn notice(message: String, tone: Tone) {
+    let _ = send(Event::Notice(message, tone));
 }
 
 /// Stable per-event tags allow the OS to replace outdated state changes.
@@ -472,11 +472,11 @@ pub(crate) fn run() -> ExitCode {
                     Event::SystemNotification(notification) => {
                         cx.update(|cx| cx.show_system_notification(notification));
                     }
-                    Event::Notice(text, error) => {
+                    Event::Notice(text, tone) => {
                         if let Some((_, view)) = &desktop.main {
-                            view.update(cx, |view, cx| view.toast(text, error, cx));
+                            view.update(cx, |view, cx| view.toast(text, tone, cx));
                         } else {
-                            desktop.enqueue((text, error));
+                            desktop.enqueue((text, tone));
                         }
                     }
                     Event::Exit { restart } => {
@@ -508,13 +508,13 @@ pub(crate) fn run() -> ExitCode {
 struct Desktop {
     graphics: Option<Task<Result<()>>>,
     main: Option<(WindowHandle<Root>, Entity<Workspace>)>,
-    pending: std::collections::VecDeque<(String, bool)>,
+    pending: std::collections::VecDeque<(String, Tone)>,
     next_page: Option<crate::ui::Page>,
     show_core_settings: bool,
 }
 
 impl Desktop {
-    fn enqueue(&mut self, notice: (String, bool)) {
+    fn enqueue(&mut self, notice: (String, Tone)) {
         if self.pending.back() == Some(&notice) {
             return;
         }
@@ -651,9 +651,10 @@ impl Desktop {
                     if show_core_settings {
                         crate::desktop::open_core_settings();
                     }
-                    for (text, error) in pending.into_iter().chain(crate::ui::pending_notices()) {
-                        view.toast(text, error, cx);
+                    for (text, tone) in pending.into_iter().chain(crate::ui::pending_notices()) {
+                        view.toast(text, tone, cx);
                     }
+                    crate::core::clash_verge::warn_about_shared_port();
                     cx.observe_window_activation(window, |view, window, cx| {
                         match_titlebar(window, cx);
                         let focused = window.is_window_active();
@@ -671,6 +672,7 @@ impl Desktop {
                         }
                         if focused {
                             lightweight::window_activated();
+                            crate::core::clash_verge::warn_about_shared_port();
                         }
                         if !is_preview() {
                             update_hotkeys(focused);
