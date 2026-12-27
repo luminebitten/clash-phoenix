@@ -1007,19 +1007,26 @@ async fn secure_core_ipc_socket(core_ipc_path: String, owner: OwnerIdentity, exp
         }
         let path = std::ffi::CString::new(target.as_os_str().as_bytes())
             .map_err(|_| anyhow::anyhow!("core IPC socket path contains NUL"))?;
-        let chown_ok =
-            unsafe { platform_lib::geteuid() } != 0 || unsafe { platform_lib::lchown(path.as_ptr(), uid, gid) } == 0;
-        let chmod_ok = unsafe {
+        if unsafe { platform_lib::geteuid() } == 0 && unsafe { platform_lib::lchown(path.as_ptr(), uid, gid) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        // Older Linux versions reject AT_SYMLINK_NOFOLLOW. The verified socket stays in
+        // the service's private directory until grant_core_ipc_directory_to_owner below.
+        let flags = if cfg!(target_os = "linux") {
+            0
+        } else {
+            platform_lib::AT_SYMLINK_NOFOLLOW
+        };
+        if unsafe {
             platform_lib::fchmodat(
                 platform_lib::AT_FDCWD,
                 path.as_ptr(),
                 0o600 as platform_lib::mode_t,
-                platform_lib::AT_SYMLINK_NOFOLLOW,
+                flags,
             )
-        } == 0;
-        let os_error = (!chown_ok || !chmod_ok).then(std::io::Error::last_os_error);
-        if !chown_ok || !chmod_ok {
-            return Err(os_error.unwrap_or_else(std::io::Error::last_os_error).into());
+        } != 0
+        {
+            return Err(std::io::Error::last_os_error().into());
         }
         grant_core_ipc_directory_to_owner(&target, uid, gid)?;
         info!("Secured core IPC socket {:?} for uid {}", target, uid);
