@@ -99,6 +99,9 @@ impl Matcher<'_> {
             .into_iter()
             .flat_map(|patterns| patterns.split('`'))
             .map(|pattern| {
+                if Instant::now() >= self.until {
+                    return Err(self.too_slow());
+                }
                 RegexBuilder::new(pattern)
                     .backtrack_limit(MATCH_STEPS)
                     .build()

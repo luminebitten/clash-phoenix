@@ -36,6 +36,10 @@ impl GroupChange {
 
     pub fn apply(&self, group: &mut Mapping) {
         for (key, value) in &self.set {
+            // The name is what a change finds its group by.
+            if key == "name" {
+                continue;
+            }
             if value.is_null() {
                 group.remove(key);
             } else {
@@ -86,13 +90,16 @@ impl GroupChange {
         let base: HashSet<&str> = members(base).collect();
         let had: HashSet<&str> = members(before).collect();
         let has: HashSet<&str> = members(after).collect();
-        let untouched = |name: &String| had.contains(name.as_str()) == has.contains(name.as_str());
-        let gained = members(after).filter(|name| !had.contains(name) && !base.contains(name));
         let lost = members(before).filter(|name| !has.contains(name) && base.contains(name));
-        self.add.retain(untouched);
-        self.add.extend(gained.map(str::to_owned));
-        self.remove.retain(untouched);
+        self.remove
+            .retain(|name| had.contains(name.as_str()) == has.contains(name.as_str()));
         self.remove.extend(lost.map(str::to_owned));
+        // In the order of the edited group, which can decide which member is used.
+        let added: HashSet<&str> = self.add.iter().map(String::as_str).collect();
+        self.add = members(after)
+            .filter(|name| !base.contains(name) || added.contains(name))
+            .map(str::to_owned)
+            .collect();
     }
 }
 
@@ -310,7 +317,7 @@ mod tests {
             "
 prepend: [{name: Mine, type: smart, proxies: [new]}]
 change:
-  Proxy: {add: [Mine], remove: [old]}
+  Proxy: {set: {name: Other}, add: [Mine], remove: [old]}
   Auto: {set: {type: fallback, interval: null, hidden: true}, add: [Mine]}
   Gone: {add: [Mine]}
 ",
@@ -347,8 +354,12 @@ proxy-groups:
                 "{set: {type: fallback, interval: null}, add: [Mine], remove: [a]}",
             ),
             (
-                "{type: fallback, proxies: [b, a, Mine]}",
-                "{set: {type: fallback, interval: null}, add: [Mine]}",
+                "{type: fallback, proxies: [b, a, Mine, Other]}",
+                "{set: {type: fallback, interval: null}, add: [Mine, Other]}",
+            ),
+            (
+                "{type: fallback, proxies: [a, b, Renamed, Other]}",
+                "{set: {type: fallback, interval: null}, add: [Renamed, Other]}",
             ),
             ("{type: url-test, interval: 300, proxies: [a, b]}", "{}"),
         ] {

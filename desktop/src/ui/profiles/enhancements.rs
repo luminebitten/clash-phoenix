@@ -718,6 +718,7 @@ impl ProfilesPage {
             if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
                 seq.filter = filter.clone();
                 seq.rebuild_visible_rows();
+                seq.refresh_groups();
                 cx.notify();
             }
         });

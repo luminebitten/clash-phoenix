@@ -12,7 +12,7 @@ use serde_yaml_ng::Value;
 
 use super::super::{cards::DragPreview, dialogs::focus_ring};
 use super::groups::render_group_row;
-use super::{ActiveView, ProfilesPage, RuleEdit, SequenceEditorState, SequenceKind, SequenceTab, item_key};
+use super::{ActiveView, ProfilesPage, RuleEdit, SequenceEditorState, SequenceKind, item_key};
 use crate::ui::kit;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -90,7 +90,9 @@ impl SequenceEditorState {
                 return true;
             }
             "enter" if self.target.kind == SequenceKind::Groups => {
-                self.compact_tab = SequenceTab::Builder;
+                if let Some(cursor) = current {
+                    self.open_group(self.visible_rows[cursor]);
+                }
                 return true;
             }
             _ => return false,

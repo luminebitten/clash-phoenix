@@ -609,7 +609,7 @@ impl SequenceEditorState {
         }
     }
 
-    fn open_group(&mut self, row: Row) {
+    pub(super) fn open_group(&mut self, row: Row) {
         self.compact_tab = SequenceTab::Builder;
         self.select_group(row);
     }
