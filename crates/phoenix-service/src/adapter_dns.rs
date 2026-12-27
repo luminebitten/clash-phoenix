@@ -158,9 +158,15 @@ fn end_shells_of(core: u32) -> io::Result<()> {
 
 fn set_servers(family: &str, interface: &str, servers: &str) -> io::Result<()> {
     let id = interface_id(interface)?;
-    let live = set_live_servers(family, id, servers);
-    if live.is_ok() {
-        return live;
+    let Err(error) = set_live_servers(family, id, servers) else {
+        return Ok(());
+    };
+    let mut luid = NET_LUID_LH::default();
+    // SAFETY: both pointers are valid for the call.
+    let connected = unsafe { ConvertInterfaceGuidToLuid(&raw const id, &raw mut luid) } == 0;
+    // The next attempt only finds this adapter while its configuration still names the loopback address.
+    if connected && error.raw_os_error() != Some(ERROR_PROC_NOT_FOUND as i32) {
+        return Err(error);
     }
     LOCAL_MACHINE
         .options()
@@ -168,14 +174,9 @@ fn set_servers(family: &str, interface: &str, servers: &str) -> io::Result<()> {
         .write()
         .open(format!(r"{}\{interface}", interfaces(family)))?
         .set_string("NameServer", servers)?;
-    // An adapter that is not plugged in has only its configuration. Any other keeps using the old servers for now.
-    let mut luid = NET_LUID_LH::default();
-    // SAFETY: both pointers are valid for the call.
-    if unsafe { ConvertInterfaceGuidToLuid(&raw const id, &raw mut luid) } == 0 {
-        live
-    } else {
-        Ok(())
-    }
+    // An adapter that is not plugged in has nothing else. Before Windows 10 2004, one that is takes the servers over
+    // when it connects again.
+    if connected { Err(error) } else { Ok(()) }
 }
 
 fn interface_id(interface: &str) -> io::Result<GUID> {
