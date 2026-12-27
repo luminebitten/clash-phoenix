@@ -208,9 +208,32 @@ fn skip_without_network_service(enabling: bool, outcome: sysproxy::Result<()>) -
     }
 }
 
-/// Force both proxy kinds off, in one blocking hop.
-async fn disable_all_proxies(sys: Sysproxy, auto: Autoproxy) -> Result<()> {
+/// None means neither setting belongs to Clash Verge and normal cleanup should proceed.
+fn cleanup_beside_clash_verge(applied: &Sysproxy) -> Option<Result<()>> {
+    let cleanup = clash_verge::cleanup(applied);
+    if cleanup != clash_verge::Cleanup::Both {
+        logging!(
+            info,
+            Type::Core,
+            "Clash Verge manages the system proxy; leaving it alone"
+        );
+    }
+    let written = match cleanup {
+        clash_verge::Cleanup::Both => return None,
+        clash_verge::Cleanup::Nothing => return Some(Ok(())),
+        clash_verge::Cleanup::Manual(proxy) => skip_without_network_service(proxy.enable, proxy.set_system_proxy()),
+        clash_verge::Cleanup::Pac(proxy) => skip_without_network_service(proxy.enable, proxy.set_auto_proxy()),
+    };
+    Some(written.map(|_| ()))
+}
+
+async fn disable_proxies(mut sys: Sysproxy, mut auto: Autoproxy, previous: Option<Sysproxy>) -> Result<()> {
     tokio::task::spawn_blocking(move || {
+        if let Some(result) = cleanup_beside_clash_verge(previous.as_ref().unwrap_or(&sys)) {
+            return result;
+        }
+        sys.enable = false;
+        auto.enable = false;
         disable_both(
             || skip_without_network_service(sys.enable, sys.set_system_proxy()).map(|_reached_os| ()),
             || skip_without_network_service(auto.enable, auto.set_auto_proxy()).map(|_reached_os| ()),
@@ -258,28 +281,8 @@ async fn current_os_proxy_state(sys: Sysproxy, auto: Autoproxy) -> OsProxyState 
         })
 }
 
-/// The port the system proxy was last turned on for, unless it has been turned off since.
-fn applied_port((sys, _): &(Sysproxy, Autoproxy)) -> Option<u16> {
-    sys.enable.then_some(sys.port)
-}
-
-/// Turning the proxy off must not cut off Clash Verge while that manages the system proxy.
-async fn clash_verge_uses_system_proxy(applied_port: Option<u16>) -> bool {
-    let theirs = tokio::task::spawn_blocking(move || clash_verge::uses_system_proxy(applied_port))
-        .await
-        .unwrap_or(false);
-    if theirs {
-        logging!(
-            info,
-            Type::Core,
-            "Clash Verge manages the system proxy; leaving it alone"
-        );
-    }
-    theirs
-}
-
 pub(crate) struct Sysopt {
-    // Owns the proxy target pair; every reader and writer goes through this lock.
+    // The last successful write, never a pending target. This breaks ties on a shared endpoint.
     proxy_state_lock: TokioMutex<(Sysproxy, Autoproxy)>,
     reset_sysproxy: AtomicBool,
     guard: TokioMutex<GuardMonitor>,
@@ -436,40 +439,22 @@ impl Sysopt {
             verge.proxy_host.as_deref().unwrap_or("127.0.0.1"),
             verge.enable_proxy_guard.unwrap_or_default(),
         );
-        let applied_port = applied_port(&proxy_state);
-
-        let (sys, auto, guard_type) = {
-            let (sys, auto) = &mut *proxy_state;
-            sys.host = proxy_host.into();
-            sys.port = port;
-            sys.bypass = bypass.into();
-            auto.url = server::versioned_pac_url(pac_port, &verge, port);
-
-            // `enable_system_proxy` is the master switch.
-            // When disabled, force clear both global proxy and PAC at OS level.
-            let guard_type = if !sys_enable {
-                sys.enable = false;
-                auto.enable = false;
-                GuardType::None
-            } else if pac_enable {
-                sys.enable = false;
-                auto.enable = true;
-                if proxy_guard {
-                    GuardType::Autoproxy(auto.clone())
-                } else {
-                    GuardType::None
-                }
-            } else {
-                sys.enable = true;
-                auto.enable = false;
-                if proxy_guard {
-                    GuardType::Sysproxy(sys.clone())
-                } else {
-                    GuardType::None
-                }
-            };
-
-            (sys.clone(), auto.clone(), guard_type)
+        let mut sys = Sysproxy {
+            host: proxy_host.into(),
+            port,
+            bypass: bypass.into(),
+            enable: sys_enable && !pac_enable,
+        };
+        let auto = Autoproxy {
+            url: server::versioned_pac_url(pac_port, &verge, port),
+            enable: sys_enable && pac_enable,
+        };
+        let guard_type = if proxy_guard && sys.enable {
+            GuardType::Sysproxy(sys.clone())
+        } else if proxy_guard && auto.enable {
+            GuardType::Autoproxy(auto.clone())
+        } else {
+            GuardType::None
         };
 
         let mut guard = self.guard.lock().await;
@@ -484,27 +469,25 @@ impl Sysopt {
             && drained
             && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
         {
-            guard.set_guard_type(guard_type);
-            return Ok(());
-        }
-
-        if !sys_enable && clash_verge_uses_system_proxy(applied_port).await {
+            // A matching snapshot alone does not prove we enabled this endpoint.
+            sys.enable &= proxy_state.0.enable && proxy_state.0.host == sys.host && proxy_state.0.port == sys.port;
+            *proxy_state = (sys, auto);
             guard.set_guard_type(guard_type);
             return Ok(());
         }
 
         let apply_steps = proxy_apply_steps(sys.enable, auto.enable);
 
-        // Prepare the disabled state used to compensate a partial write.
-        let compensation = {
-            let (mut off_sys, mut off_auto) = (sys.clone(), auto.clone());
-            off_sys.enable = false;
-            off_auto.enable = false;
-            (off_sys, off_auto)
-        };
+        let previous = (!sys_enable).then(|| proxy_state.0.clone());
+        let compensation = (sys.clone(), auto.clone());
 
         // Only a step that actually wrote is evidence the OS changed; a skipped one is not.
         let applied = tokio::task::spawn_blocking(move || {
+            if let Some(previous) = previous
+                && let Some(result) = cleanup_beside_clash_verge(&previous)
+            {
+                return result.map(|()| (sys, auto)).map_err(|error| (false, error));
+            }
             let mut earlier_step_reached_os = false;
             for step in apply_steps {
                 let written = match step {
@@ -516,12 +499,13 @@ impl Sysopt {
                     Err(error) => return Err((earlier_step_reached_os, error)),
                 }
             }
-            Ok(())
+            Ok((sys, auto))
         })
         .await;
 
         let (earlier_step_completed, error) = match applied {
-            Ok(Ok(())) => {
+            Ok(Ok(written)) => {
+                *proxy_state = written;
                 guard.set_guard_type(guard_type);
                 return Ok(());
             }
@@ -532,13 +516,18 @@ impl Sysopt {
             ),
         };
 
-        Err(recover_from_failed_write(
+        let failure = recover_from_failed_write(
             error,
             earlier_step_completed,
             |state| Self::recover_guard_after_failure(&mut guard, state, guard_was_running),
-            || disable_all_proxies(compensation.0, compensation.1),
+            || disable_proxies(compensation.0, compensation.1, Some(proxy_state.0.clone())),
         )
-        .await)
+        .await;
+        if SystemProxyStateUnknown::is_in(&failure) {
+            proxy_state.0.enable = false;
+            proxy_state.1.enable = false;
+        }
+        Err(failure)
     }
 
     /// reset the sysproxy
@@ -565,34 +554,21 @@ impl Sysopt {
             return Ok(());
         }
 
-        let applied_port = applied_port(&proxy_state);
-
-        // 直接关闭所有代理
-        let (sys, auto) = {
-            let (sys, auto) = &mut *proxy_state;
-            sys.enable = false;
-            auto.enable = false;
-            (sys.clone(), auto.clone())
-        };
-
         // The match is trustworthy only after the guard drained.
-        if cfg!(target_os = "macos")
-            && drained
-            && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
+        if !cfg!(target_os = "macos")
+            || !drained
+            || current_os_proxy_state(Sysproxy::default(), Autoproxy::default()).await != OsProxyState::AlreadyApplied
         {
-            return Ok(());
+            disable_until_the_last_write_is_ours(
+                drained,
+                || disable_proxies(proxy_state.0.clone(), proxy_state.1.clone(), None),
+                || Self::drain_guard(&guard),
+            )
+            .await?;
         }
-
-        if clash_verge_uses_system_proxy(applied_port).await {
-            return Ok(());
-        }
-
-        disable_until_the_last_write_is_ours(
-            drained,
-            || disable_all_proxies(sys.clone(), auto.clone()),
-            || Self::drain_guard(&guard),
-        )
-        .await
+        proxy_state.0.enable = false;
+        proxy_state.1.enable = false;
+        Ok(())
     }
 }
 

@@ -1,7 +1,7 @@
 //! Clash Verge Rev, which can run beside Phoenix but starts with the same proxy port.
 
 use crate::{
-    config::Config,
+    config::{Config, IClashTemp},
     core::{handle::Handle, notify::NoticeStatus},
     process::AsyncHandler,
     utils::{dirs, server},
@@ -14,17 +14,96 @@ use sysproxy::{Autoproxy, Sysproxy};
 
 /// The window can gain the focus often, and listing processes is not free.
 const CHECK_INTERVAL: Duration = Duration::from_secs(5);
-const DEFAULT_PORT: u16 = 7897;
-/// Where Clash Verge serves its PAC script.
-const PAC_PORT: u16 = 33331;
+const LOOPBACK: &str = "127.0.0.1";
+/// Releases before the singleton instance record used a fixed PAC port.
+const LEGACY_PAC_PORT: u16 = 33331;
 
 static LAST_CHECK: Mutex<Option<Instant>> = Mutex::new(None);
 static WARNED_PORTS: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 
-#[derive(serde::Deserialize, Default)]
-#[serde(default)]
-struct Settings {
-    verge_mixed_port: Option<u16>,
+struct Endpoint {
+    host: String,
+    port: u16,
+}
+
+impl Endpoint {
+    fn read() -> Option<Self> {
+        let home = dirs::clash_verge_home_dir()?;
+        let yaml = std::fs::read_to_string(home.join(dirs::VERGE_CONFIG)).ok()?;
+        Self::from_settings(&yaml, || std::fs::read_to_string(home.join(dirs::CLASH_CONFIG)).ok())
+    }
+
+    fn from_settings(yaml: &str, read_core: impl FnOnce() -> Option<String>) -> Option<Self> {
+        #[derive(serde::Deserialize, Default)]
+        struct Settings {
+            verge_mixed_port: Option<u16>,
+            proxy_host: Option<String>,
+        }
+
+        let settings = serde_yaml_ng::from_str::<Option<Settings>>(yaml)
+            .ok()?
+            .unwrap_or_default();
+        let port = settings.verge_mixed_port.unwrap_or_else(|| {
+            let config = read_core()
+                .and_then(|yaml| serde_yaml_ng::from_str(&yaml).ok())
+                .unwrap_or_default();
+            IClashTemp(config).get_mixed_port()
+        });
+        Some(Self {
+            host: settings.proxy_host.unwrap_or_else(|| LOOPBACK.to_owned()),
+            port,
+        })
+    }
+
+    fn matches_host(&self, host: &str) -> bool {
+        // The macOS helper only accepts loopback. Local writes use proxy_host.
+        same_host(host, &self.host) || (cfg!(target_os = "macos") && host == LOOPBACK)
+    }
+
+    fn owns_manual(&self, current: &Sysproxy, applied: &Sysproxy, runtime_port: impl FnOnce() -> Option<u16>) -> bool {
+        current.enable
+            && self.matches_host(&current.host)
+            && !(applied.enable && applied.port == current.port && same_host(&applied.host, &current.host))
+            && (current.port == self.port || runtime_port() == Some(current.port))
+    }
+
+    fn matches_pac(&self, url: &str, port: u16) -> bool {
+        url.strip_prefix("http://")
+            .and_then(|address| address.strip_suffix(&format!(":{port}/commands/pac")))
+            .is_some_and(|host| self.matches_host(host))
+    }
+}
+
+/// A port borrowed at startup is only written to the generated configuration.
+fn runtime_port() -> Option<u16> {
+    #[derive(serde::Deserialize)]
+    struct Runtime {
+        #[serde(rename = "mixed-port")]
+        mixed_port: u16,
+    }
+    let yaml = std::fs::read_to_string(dirs::clash_verge_home_dir()?.join("clash-verge.yaml")).ok()?;
+    Some(serde_yaml_ng::from_str::<Runtime>(&yaml).ok()?.mixed_port)
+}
+
+fn same_host(left: &str, right: &str) -> bool {
+    // WinINET reports IPv6 hosts without the brackets used in the settings.
+    left.strip_circumfix('[', ']')
+        .unwrap_or(left)
+        .eq_ignore_ascii_case(right.strip_circumfix('[', ']').unwrap_or(right))
+}
+
+fn pac_port() -> Option<u16> {
+    #[derive(serde::Deserialize)]
+    struct Instance {
+        port: u16,
+    }
+
+    let path = dirs::clash_verge_home_dir()?.join(server::INSTANCE_RECORD_FILE);
+    match std::fs::read(path) {
+        Ok(record) => Some(serde_json::from_slice::<Instance>(&record).ok()?.port),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(LEGACY_PAC_PORT),
+        Err(_) => None,
+    }
 }
 
 /// Warns once per port while Clash Verge is open and set to the proxy port of this app. Only one of
@@ -44,10 +123,12 @@ pub(crate) fn warn_about_shared_port() {
 pub(crate) fn check_shared_port() {
     AsyncHandler::spawn(|| async {
         let port = Config::clash().await.data_arc().get_mixed_port();
-        let shared = AsyncHandler::spawn_blocking(move || Ok(configured_port() == Some(port) && is_running()?))
-            .await
-            .map_err(anyhow::Error::from)
-            .flatten();
+        let shared = AsyncHandler::spawn_blocking(move || {
+            Ok(Endpoint::read().is_some_and(|endpoint| endpoint.port == port) && is_running()?)
+        })
+        .await
+        .map_err(anyhow::Error::from)
+        .flatten();
         match shared {
             Ok(true) if Config::clash().await.data_arc().get_mixed_port() == port => {}
             Ok(_) => return,
@@ -76,34 +157,46 @@ pub(crate) fn check_shared_port() {
     });
 }
 
-/// Whether the system proxy leads to an open Clash Verge, which would lose it to a cleanup here.
-/// `applied` is the port that this app last turned the system proxy on for, if it is still on.
-/// Blocks on the operating system.
-pub(crate) fn uses_system_proxy(applied: Option<u16>) -> bool {
-    let Some(port) = configured_port() else { return false };
-    let manual = Sysproxy::get_system_proxy().is_ok_and(|proxy| proxy.enable && leads_to(proxy.port, port, applied));
-    let automatic =
-        || Autoproxy::get_auto_proxy().is_ok_and(|proxy| proxy.enable && server::is_pac_url(&proxy.url, PAC_PORT));
-    // Without an answer the proxy is cleared, as a dead one would cut the connection.
-    (manual || automatic()) && is_running().unwrap_or(false)
+/// Writes needed to leave an open Clash Verge in control of its proxy.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Cleanup {
+    Both,
+    Nothing,
+    Manual(Sysproxy),
+    Pac(Autoproxy),
 }
 
-/// With one port for both apps, only what this app did tells whose proxy it is.
-fn leads_to(current: u16, clash_verge: u16, applied: Option<u16>) -> bool {
-    current == clash_verge && applied != Some(current)
+pub(super) fn cleanup(applied: &Sysproxy) -> Cleanup {
+    let Some(endpoint) = Endpoint::read() else {
+        return Cleanup::Both;
+    };
+    let manual = Sysproxy::get_system_proxy().unwrap_or_default();
+    let pac = Autoproxy::get_auto_proxy().unwrap_or_default();
+    let keep_manual = endpoint.owns_manual(&manual, applied, runtime_port);
+    let keep_pac = pac.enable && pac_port().is_some_and(|port| endpoint.matches_pac(&pac.url, port));
+    if !(keep_manual || keep_pac) || !is_running().unwrap_or(false) {
+        return Cleanup::Both;
+    }
+    if !manual.enable || !pac.enable || (keep_manual && keep_pac) || cfg!(target_os = "linux") {
+        return Cleanup::Nothing;
+    }
+    mixed_cleanup(manual, pac, keep_manual, cfg!(windows))
 }
 
-/// The proxy port in the settings of Clash Verge, if this account has any that can be read.
-fn configured_port() -> Option<u16> {
-    let settings = std::fs::read_to_string(dirs::clash_verge_home_dir()?.join(dirs::VERGE_CONFIG)).ok()?;
-    port_in(&settings)
-}
-
-fn port_in(settings: &str) -> Option<u16> {
-    let settings = serde_yaml_ng::from_str::<Option<Settings>>(settings)
-        .ok()?
-        .unwrap_or_default();
-    Some(settings.verge_mixed_port.unwrap_or(DEFAULT_PORT))
+fn mixed_cleanup(manual: Sysproxy, pac: Autoproxy, keep_manual: bool, windows: bool) -> Cleanup {
+    // WinINET's two disable calls both select direct mode. Selecting the surviving mode
+    // clears the other flag. macOS has independent switches and Linux only one mode.
+    if windows == keep_manual {
+        Cleanup::Manual(Sysproxy {
+            enable: keep_manual,
+            ..manual
+        })
+    } else {
+        Cleanup::Pac(Autoproxy {
+            enable: !keep_manual,
+            ..pac
+        })
+    }
 }
 
 /// Matches Clash Verge itself, not its service or core.
@@ -186,7 +279,8 @@ fn is_running() -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_client_process, leads_to, port_in};
+    use super::{Cleanup, Endpoint, is_client_process, mixed_cleanup};
+    use sysproxy::{Autoproxy, Sysproxy};
 
     #[test]
     fn only_the_client_itself_counts_as_open() {
@@ -204,19 +298,60 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_port_means_the_default_of_clash_verge() {
-        assert_eq!(port_in("verge_mixed_port: 7890\nlanguage: en\n"), Some(7890));
+    fn the_selected_port_precedes_the_core_port_then_the_default() {
+        let port_in =
+            |settings, core: &str| Endpoint::from_settings(settings, || Some(core.to_owned())).map(|e| e.port);
+        assert_eq!(
+            port_in("verge_mixed_port: 7890\nlanguage: en\n", "mixed-port: 8080"),
+            Some(7890)
+        );
         for settings in ["", "language: en", "verge_mixed_port: null"] {
-            assert_eq!(port_in(settings), Some(7897), "{settings}");
+            assert_eq!(port_in(settings, "mixed-port: '8080'"), Some(8080), "{settings}");
+            assert_eq!(port_in(settings, ""), Some(7897), "{settings}");
         }
-        assert_eq!(port_in(": not yaml ["), None);
+        assert_eq!(port_in(": not yaml [", ""), None);
     }
 
     #[test]
-    fn a_proxy_that_this_app_turned_on_is_not_mistaken_for_the_one_of_clash_verge() {
-        assert!(leads_to(7897, 7897, None));
-        assert!(leads_to(7897, 7897, Some(7890)));
-        assert!(!leads_to(7897, 7897, Some(7897)));
-        assert!(!leads_to(7890, 7897, None));
+    fn manual_and_pac_match_the_configured_host_and_their_own_ports() -> anyhow::Result<()> {
+        let endpoint = Endpoint::from_settings("proxy_host: '[::1]'\nverge_mixed_port: 8080", || None)
+            .ok_or_else(|| anyhow::anyhow!("invalid settings"))?;
+        let current = Sysproxy {
+            enable: true,
+            host: "::1".into(),
+            port: 8080,
+            ..Sysproxy::default()
+        };
+        let other = Sysproxy {
+            host: "192.0.2.1".into(),
+            ..current.clone()
+        };
+        assert!(endpoint.owns_manual(&current, &other, || None));
+        assert!(!endpoint.owns_manual(&current, &current, || None));
+        assert!(!endpoint.owns_manual(&other, &Sysproxy::default(), || None));
+        let borrowed = Sysproxy { port: 8081, ..current };
+        assert!(!endpoint.owns_manual(&borrowed, &other, || None));
+        assert!(endpoint.owns_manual(&borrowed, &other, || Some(8081)));
+        assert!(endpoint.matches_pac("http://[::1]:50123/commands/pac", 50123));
+        assert!(!endpoint.matches_pac("http://[::1]:33331/commands/pac", 50123));
+        assert!(!endpoint.matches_pac("http://192.0.2.1:50123/commands/pac", 50123));
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_proxy_cleanup_selects_the_survivor_on_windows_and_turns_off_the_other_on_macos() {
+        let manual = Sysproxy {
+            enable: true,
+            ..Sysproxy::default()
+        };
+        let pac = Autoproxy {
+            enable: true,
+            ..Autoproxy::default()
+        };
+        let cleanup = |keep_manual, windows| mixed_cleanup(manual.clone(), pac.clone(), keep_manual, windows);
+        assert_eq!(cleanup(true, true), Cleanup::Manual(manual.clone()));
+        assert_eq!(cleanup(false, true), Cleanup::Pac(pac.clone()));
+        assert_eq!(cleanup(true, false), Cleanup::Pac(Autoproxy::default()));
+        assert_eq!(cleanup(false, false), Cleanup::Manual(Sysproxy::default()));
     }
 }
