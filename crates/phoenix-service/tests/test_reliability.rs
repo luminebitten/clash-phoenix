@@ -252,6 +252,12 @@ async fn unresponsive_helper_takeover_preserves_the_lock_inode() -> Result<()> {
         .stdout(std::process::Stdio::piped())
         .spawn()?;
     let second_pid = second.id().context("no second helper PID")?;
+    assert!(
+        tokio::time::timeout(Duration::from_secs(18), first.wait())
+            .await
+            .is_err(),
+        "the first owner was terminated during its startup grace"
+    );
     owner_fixture_ready(&mut second).await?;
     assert!(
         std::fs::read_to_string(paths.owner_lock_path())?
@@ -271,7 +277,7 @@ async fn owner_fixture_ready(child: &mut tokio::process::Child) -> Result<()> {
     let stdout = child.stdout.take().context("fixture stdout is unavailable")?;
     let mut reader = tokio::io::BufReader::new(stdout);
     let mut line = String::new();
-    tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line)).await??;
+    tokio::time::timeout(Duration::from_secs(30), reader.read_line(&mut line)).await??;
     anyhow::ensure!(line == "owner-ready\n", "fixture failed before ownership was ready");
     Ok(())
 }
