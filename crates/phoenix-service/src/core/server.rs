@@ -7,7 +7,7 @@ use crate::core::desired::{
     persist_owner_writer_config, persist_start_result,
 };
 use crate::core::logger::{LOG_RING, flush_writer, set_or_update_writer};
-use crate::core::manager::{CORE_IPC_READY_TIMEOUT, CORE_MANAGER, CORE_OUTPUT_DRAIN_TIMEOUT};
+use crate::core::manager::{CORE_IPC_READY_TIMEOUT, CORE_MANAGER, CORE_OUTPUT_DRAIN_TIMEOUT, core_status_snapshot};
 use crate::core::paths::service_paths;
 use crate::core::runtime_generation::{PreparedRuntime, prepare_runtime, read_runtime_file, stage_runtime};
 use crate::core::state::{set_core_lifecycle_state, set_service_lifecycle_state};
@@ -238,17 +238,21 @@ async fn clear_proxy_with_direct_compensation() -> std::result::Result<(), Servi
 
 async fn rollback_started_owner(owner: &AuthenticatedOwner, handler_deadline: Instant) -> AnyResult<()> {
     let kill_by = sigkill_deadline(handler_deadline, STOP_RESERVE);
-    if let Err(stop_error) = CORE_MANAGER.lock().await.stop_core_by(kill_by).await {
+    let stop_result = CORE_MANAGER.lock().await.stop_core_by(kill_by).await;
+    if let Err(stop_error) = &stop_result
+        && core_status_snapshot().core_pid.is_some()
+    {
         set_core_lifecycle_state(ServiceLifecycleState::Fatal);
         return Err(anyhow!(
             "failed to terminate owner core during rollback: {stop_error:#}"
         ));
     }
 
+    // Any other failure only left the proxy to clear, whose receipt allows another attempt.
     let desired_result = persist_owner_core_stopped(owner).await;
     let active_result = clear_active_owner().await;
     match (desired_result, active_result) {
-        (Ok(_), Ok(())) => Ok(()),
+        (Ok(_), Ok(())) => stop_result,
         (Err(desired_error), Ok(())) => Err(desired_error),
         (Ok(_), Err(active_error)) => Err(active_error),
         (Err(desired_error), Err(active_error)) => {
