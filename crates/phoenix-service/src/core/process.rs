@@ -34,6 +34,22 @@ fn parse_linux_process_stat(stat: &str) -> Result<(char, u64)> {
     Ok((state, started_at))
 }
 
+#[cfg(target_os = "linux")]
+fn linux_executable(pid: u32) -> std::io::Result<String> {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let link = format!("/proc/{pid}/exe");
+    // procfs already resolves symlinks. After an upgrade the pathname can name a different file.
+    let path = std::fs::read_link(&link)?;
+    let executable = path.to_string_lossy();
+    if let Some(original) = executable.strip_suffix(" (deleted)")
+        && std::fs::metadata(&link)?.nlink() == 0
+    {
+        return Ok(original.to_owned());
+    }
+    Ok(executable.into_owned())
+}
+
 #[cfg(target_os = "macos")]
 fn macos_process_info(pid: i32) -> std::io::Result<platform_lib::proc_bsdinfo> {
     let mut info = unsafe { std::mem::zeroed::<platform_lib::proc_bsdinfo>() };
@@ -96,10 +112,11 @@ pub(super) fn process_identity(pid: u32) -> Result<Option<ProcessIdentity>> {
         if state == 'Z' {
             return Ok(None);
         }
-        let executable = std::fs::read_link(format!("/proc/{pid}/exe"))?
-            .canonicalize()?
-            .to_string_lossy()
-            .into_owned();
+        let executable = match linux_executable(pid) {
+            Ok(executable) => executable,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
         let confirmed_stat = match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
             Ok(stat) => stat,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -358,6 +375,40 @@ mod tests {
     use std::hint::black_box;
     use std::process::Command;
     use std::time::Instant;
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn replacing_an_executable_preserves_only_the_recorded_process_identity() -> anyhow::Result<()> {
+        use super::{process_identity, terminate_process_if_identity};
+        use std::time::Duration;
+
+        let path = std::env::temp_dir().join(format!("process-identity-{} (deleted)", std::process::id()));
+        std::fs::copy("/bin/sleep", &path)?;
+        let mut child = tokio::process::Command::new(&path)
+            .arg("30")
+            .kill_on_drop(true)
+            .spawn()?;
+        let pid = child.id().unwrap();
+        let identity = process_identity(pid)?.unwrap();
+        assert_eq!(identity.executable, path.canonicalize()?.to_string_lossy());
+        std::fs::remove_file(&path)?;
+        std::fs::write(&path, b"replacement")?;
+        assert_eq!(process_identity(pid)?.as_ref(), Some(&identity));
+        std::fs::remove_file(path)?;
+
+        let mut stale = identity.clone();
+        stale.started_at = stale.started_at.wrapping_add(1);
+        assert!(
+            terminate_process_if_identity(pid, &stale, Duration::ZERO)
+                .await
+                .is_err()
+        );
+        assert!(child.try_wait()?.is_none());
+        terminate_process_if_identity(pid, &identity, Duration::from_secs(1)).await?;
+        child.wait().await?;
+        assert!(process_identity(pid)?.is_none());
+        Ok(())
+    }
 
     fn legacy_cli_process_alive(pid: u32) -> anyhow::Result<bool> {
         #[cfg(unix)]
