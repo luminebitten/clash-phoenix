@@ -279,7 +279,8 @@ impl ProfilesPage {
                 ActiveView::SequenceEditor(seq) => render_sequence_editor(seq, window, cx).into_any_element(),
             },
         };
-        let viewport = window.viewport_size();
+        let viewport = crate::ui::caption::viewport(window);
+        let frame = gpui_component::window_paddings(window);
         let compact = viewport.width < px(640.) || viewport.height < px(600.);
         let padding = if compact { px(12.) } else { px(28.) };
         // The trap keeps Tab inside the dialog and names the element for its click handler.
@@ -287,7 +288,7 @@ impl ProfilesPage {
             .w(viewport.width)
             .h(viewport.height)
             .p(padding)
-            .pt(padding.max(px(caption::CLEARANCE)))
+            .pt(padding.max(px(caption::clearance(cx))))
             .occlude()
             .flex()
             .items_center()
@@ -333,7 +334,7 @@ impl ProfilesPage {
         // The source dialogs cover the navigation and title bar as well as the page.
         deferred(
             anchored()
-                .position(point(px(0.), px(0.)))
+                .position(point(frame.left, frame.top))
                 .snap_to_window()
                 .child(backdrop),
         )
@@ -371,7 +372,7 @@ fn render_qr(
     } else {
         (theme.background, theme.foreground)
     };
-    let compact = window.viewport_size().height < px(560.);
+    let compact = crate::ui::caption::viewport(window).height < px(560.);
     let qr_size = if compact { 196. } else { 232. };
     let code = Rc::clone(&qr_modal.code);
     let qr = canvas(

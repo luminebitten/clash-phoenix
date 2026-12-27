@@ -342,7 +342,7 @@ impl ProfilesPage {
             .when(self.import_job.busy(), kit::loading_button)
             .on_click(cx.listener(|this, _, window, cx| this.import_url_profile(window, cx)));
 
-        let nodes_btn = if window.viewport_size().width < px(740.) {
+        let nodes_btn = if crate::ui::caption::viewport(window).width < px(740.) {
             kit::icon_button(
                 "profiles-add-nodes",
                 kit::ButtonIcon::Regular("LinkRounded", theme.foreground),

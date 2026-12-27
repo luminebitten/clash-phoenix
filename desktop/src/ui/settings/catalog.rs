@@ -501,7 +501,7 @@ mod tests {
             search("surface").first().and_then(|result| result.fallback.clone()),
             Some("New Theme".to_owned())
         );
-        // The window always uses the native titlebar, so there is no such row to open.
+        // The desktop decides who draws the titlebar, so there is no such row to open.
         assert!(search("prefer system titlebar").is_empty());
         for found in [true, false] {
             let results = search_with("import clash verge", found);

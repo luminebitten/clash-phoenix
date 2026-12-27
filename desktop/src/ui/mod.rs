@@ -268,6 +268,8 @@ impl Workspace {
             desktop::match_titlebar(window, cx);
         })
         .detach();
+        cx.observe_button_layout_changed(window, |_, window, _| window.refresh())
+            .detach();
         cx.observe_keystrokes(|view, event, window, cx| {
             if view.autoscroll.stop() {
                 cx.notify();
@@ -956,7 +958,7 @@ impl Workspace {
     }
 
     fn compact(&self, window: &Window) -> bool {
-        let size = window.viewport_size();
+        let size = crate::ui::caption::viewport(window);
         self.collapsed || size.width < px(760.) || size.height < px(570.)
     }
 
@@ -982,7 +984,7 @@ impl Render for Sidebar {
                 Self::navigation(
                     workspace,
                     workspace.compact(window),
-                    window.viewport_size().height.into(),
+                    crate::ui::caption::viewport(window).height.into(),
                     cx,
                 )
             })
@@ -1233,6 +1235,7 @@ const MAIN_INSET: f32 = 5.;
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        caption::sync(window, cx);
         let compact = self.compact(window);
         let mut main = column()
             .relative()
@@ -1258,9 +1261,9 @@ impl Render for Workspace {
         if let Some(toast) = self.notices.front() {
             main = main.child(self.toast_view(toast, cx));
         }
-        #[cfg(windows)]
+        let corners = caption::corners(cx);
         let controls = caption::controls(window, cx);
-        let root = div()
+        caption::rounded(div(), corners)
             .flex()
             .size_full()
             .overflow_hidden()
@@ -1268,10 +1271,8 @@ impl Render for Workspace {
             .text_color(cx.theme().foreground)
             .font_family(cx.theme().font_family.clone())
             .text_size(px(16.))
-            .line_height(px(24.));
-        #[cfg(windows)]
-        let root = root.child(caption::strip(MAIN_INSET + kit::HEADER_HEIGHT));
-        let root = root
+            .line_height(px(24.))
+            .children(caption::strip(MAIN_INSET + kit::HEADER_HEIGHT, window, cx))
             .child(
                 column()
                     .h_full()
@@ -1282,6 +1283,8 @@ impl Render for Workspace {
                     .when(!compact, |side| {
                         side.border_r_1().border_color(cx.theme().foreground.alpha(0.06))
                     })
+                    .rounded_tl(corners.top_left)
+                    .rounded_bl(corners.bottom_left)
                     .bg(style::paper(cx))
                     .child(
                         self.sidebar
@@ -1299,10 +1302,9 @@ impl Render for Workspace {
                         )
                     }),
             )
-            .child(main);
-        #[cfg(windows)]
-        let root = root.child(controls);
-        root.child(self.autoscroll.listener(cx))
+            .child(main)
+            .children(controls)
+            .child(self.autoscroll.listener(cx))
             .children(self.autoscroll.marker(cx))
     }
 }

@@ -305,7 +305,7 @@ impl ProfilesPage {
         });
 
         // What the title, tabs, field, hint and footer take around the list.
-        let height = (f32::from(window.viewport_size().height) - 400.).clamp(140., 520.);
+        let height = (f32::from(crate::ui::caption::viewport(window).height) - 400.).clamp(140., 520.);
         let content = match modal.tab {
             Tab::Lists => self.render_lists(modal, &settings, height, cx),
             Tab::Sites => self.render_sites(modal, &settings, height, cx),

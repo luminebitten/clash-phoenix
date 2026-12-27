@@ -109,7 +109,7 @@ impl CodeEditorState {
 impl ProfilesPage {
     pub(super) fn open_code_editor(&mut self, target: EditorTarget, window: &mut Window, cx: &mut Context<Self>) {
         let language = target.language();
-        let hint_expanded = window.viewport_size().height >= px(640.);
+        let hint_expanded = crate::ui::caption::viewport(window).height >= px(640.);
 
         self.active_view = ActiveView::CodeEditor(Box::new(CodeEditorState {
             doc: Document::new(language, window, cx),

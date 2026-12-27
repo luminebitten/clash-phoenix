@@ -1179,7 +1179,7 @@ impl Logs {
 
     fn render_detail(&self, entry: &Entry, window: &Window, cx: &Context<Self>) -> gpui::Div {
         let theme = cx.theme();
-        let pane_height = (f32::from(window.viewport_size().height) * 0.34).clamp(110., 170.);
+        let pane_height = (f32::from(crate::ui::caption::viewport(window).height) * 0.34).clamp(110., 170.);
         let copy_text = entry.full_line();
         let timestamp = if entry.full_time.is_empty() {
             entry.time.clone()

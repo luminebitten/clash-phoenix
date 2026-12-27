@@ -279,12 +279,13 @@ pub(super) fn page_header(
     actions: impl gpui::IntoElement + gpui::InteractiveElement,
     cx: &App,
 ) -> Div {
+    let buttons = super::caption::width(cx);
     row()
         .gap_2()
         .w_full()
         .h(px(HEADER_HEIGHT))
         .flex_shrink_0()
-        .pr(px(if cfg!(windows) { super::caption::WIDTH + 6. } else { 20. }))
+        .pr(px(if buttons > 0. { buttons + 6. } else { 20. }))
         .border_b_1()
         .border_color(cx.theme().foreground.opacity(0.06))
         .child(
@@ -302,10 +303,13 @@ pub(super) fn page_header(
 }
 
 pub(super) fn page_with_header(header: impl gpui::IntoElement, body: impl gpui::IntoElement, cx: &App) -> Div {
+    let corners = super::caption::corners(cx);
     column()
         .gap_0()
         .size_full()
         .min_w_0()
+        .rounded_tr(corners.top_right)
+        .rounded_br(corners.bottom_right)
         .bg(super::style::paper(cx))
         .child(header)
         .children(super::problem::strip(cx))
@@ -315,6 +319,7 @@ pub(super) fn page_with_header(header: impl gpui::IntoElement, body: impl gpui::
                 .w_full()
                 .min_h_0()
                 .overflow_hidden()
+                .rounded_br(corners.bottom_right)
                 .bg(super::style::canvas_color(cx))
                 .child(body),
         )
@@ -492,7 +497,8 @@ pub(super) fn modal_frame(
     if !focus.is_rendered(window) {
         focus.focus(window, cx);
     }
-    let viewport = window.viewport_size();
+    let viewport = crate::ui::caption::viewport(window);
+    let (clearance, frame) = (super::caption::clearance(cx), gpui_component::window_paddings(window));
     let theme = cx.theme();
     let action = Rc::new(action);
     let keys = Rc::clone(&action);
@@ -518,7 +524,7 @@ pub(super) fn modal_frame(
         .w(viewport.width)
         .h(viewport.height)
         .p_4()
-        .pt(px(super::caption::CLEARANCE.max(16.)))
+        .pt(px(clearance.max(16.)))
         .occlude()
         .flex()
         .items_center()
@@ -546,7 +552,7 @@ pub(super) fn modal_frame(
         });
     gpui::deferred(
         gpui::anchored()
-            .position(gpui::point(px(0.), px(0.)))
+            .position(gpui::point(frame.left, frame.top))
             .snap_to_window()
             .child(backdrop),
     )

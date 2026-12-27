@@ -13,7 +13,7 @@ use crate::{
 use anyhow::{Context as _, Result};
 use gpui::{
     App, AppContext as _, AsyncApp, ClipboardItem, Entity, GraphicalEnvironment, QuitMode, Task, TaskExt as _,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, WindowingRequest, px, size,
+    TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, WindowingRequest, px, size,
 };
 use gpui_component::{Root, Theme, ThemeMode, ThemeRegistry};
 use phoenix_logging::{Type, logging};
@@ -608,13 +608,19 @@ impl Desktop {
                 .and_then(|g| g.bounds(cx))
                 .unwrap_or_else(|| WindowBounds::centered(None, size(px(940.), px(700.)), cx))
         });
+        // On X11 the minimum includes the shadow that the app draws around its window.
+        let shadow = if cx.update(|cx| cx.compositor_name()) == "X11" {
+            40.
+        } else {
+            0.
+        };
         let options = WindowOptions {
             window_bounds: Some(window_bounds),
             focus: !is_preview(),
             // Hover and chart inspection work without activating the window.
             // GPUI still draws on demand and applies power and thermal limits.
             inactive_frame_interval: None,
-            window_min_size: Some(size(px(520.), px(520.))),
+            window_min_size: Some(size(px(520. + shadow), px(520. + shadow))),
             app_id: Some(dirs::APP_ID.to_string()),
             titlebar: Some(TitlebarOptions {
                 title: Some("Clash Phoenix".into()),
@@ -622,6 +628,8 @@ impl Desktop {
                 appears_transparent: cfg!(windows),
                 ..Default::default()
             }),
+            // Linux desktops may still decide to draw the frame themselves.
+            window_decorations: Some(WindowDecorations::Client),
             // X11 accepts a per-window icon when the window is created.
             #[cfg(target_os = "linux")]
             icon: snapshot.window_icon(),
@@ -814,6 +822,11 @@ pub(crate) fn toggle_maximized(window: &Window) {
     // The borrowed HWND is live for this call. Resizing asynchronously keeps it out of the GPUI
     // update that handles the click.
     unsafe { ShowWindowAsync(handle.hwnd.get() as _, mode) };
+}
+
+#[cfg(not(windows))]
+pub(crate) fn toggle_maximized(window: &Window) {
+    window.zoom_window();
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

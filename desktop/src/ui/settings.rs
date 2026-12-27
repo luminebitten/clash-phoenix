@@ -248,10 +248,10 @@ impl Settings {
         let page = cx.weak_entity();
         window.open_dialog(cx, move |dialog, window, cx| {
             let page = page.clone();
-            let available = window.viewport_size();
+            let available = crate::ui::caption::viewport(window);
             // Centering leaves equal space above and below, next to 78 for the title and padding.
-            let under_caption = px(width) > available.width - px(caption::WIDTH * 2.);
-            let margins = if under_caption { caption::CLEARANCE } else { 0. }.max(35.) * 2.;
+            let under_caption = px(width) > available.width - px(caption::width(cx) * 2.);
+            let margins = if under_caption { caption::clearance(cx) } else { 0. }.max(35.) * 2.;
             dialog
                 .centered()
                 .entrance(gpui_component::dialog::DialogEntrance::Fade)

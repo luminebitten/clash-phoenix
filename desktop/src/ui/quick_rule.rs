@@ -21,7 +21,7 @@ use gpui_component::{
 use phoenix_mihomo::models::Connection;
 
 use super::{
-    format,
+    caption, format,
     kit::{self, Tone, button, column, muted, row, run},
     locale::t,
     style,
@@ -674,8 +674,11 @@ impl Render for QuickRule {
         let theme = cx.theme();
         let (border, background, foreground) = (theme.border, theme.background, theme.foreground);
 
+        let corners = caption::corners(cx);
         div()
             .size_full()
+            .rounded_tr(corners.top_right)
+            .rounded_br(corners.bottom_right)
             .min_w(px(600.))
             .min_h(px(500.))
             .flex()
