@@ -254,17 +254,18 @@ fn format_termination_message(status: std::io::Result<std::process::ExitStatus>)
     }
 }
 
+/// Without admin rights there is no TUN, and neither a sidecar nor the app can change the network adapters.
 #[cfg(target_os = "windows")]
-fn adapter_dns_record() -> std::io::Result<std::path::PathBuf> {
-    dirs::app_home_dir()
-        .map(|home| home.join("adapter-dns.json"))
-        .map_err(std::io::Error::other)
+fn may_change_adapters() -> bool {
+    crate::core::runstate::RUN_STATE.state().is_admin
 }
 
 #[cfg(target_os = "windows")]
 async fn restore_adapter_dns(core: Option<u32>) {
-    let restored =
-        tokio::task::spawn_blocking(move || phoenix_service::adapter_dns::restore(&adapter_dns_record()?, core)).await;
+    if !may_change_adapters() {
+        return;
+    }
+    let restored = tokio::task::spawn_blocking(move || phoenix_service::adapter_dns::restore(core)).await;
     if let Err(error) = restored.map_err(std::io::Error::other).flatten() {
         logging!(
             warn,
@@ -422,14 +423,13 @@ impl CoreManager {
             });
         }
         #[cfg(windows)]
-        {
-            use phoenix_service::adapter_dns::{replaces_servers, save};
+        if may_change_adapters() {
+            use phoenix_service::adapter_dns::{prepare_folder, replaces_servers, save};
 
             let core = command.as_std().get_program().as_ref();
-            if let Err(error) = adapter_dns_record().and_then(|record| save(&record, core)) {
+            if let Err(error) = prepare_folder().and_then(|()| save(core)) {
                 let error = anyhow::anyhow!(error).context("failed to record the DNS servers of the network adapters");
-                // Without admin rights there is no TUN, and the core cannot change them.
-                if replaces_servers(core) && crate::core::runstate::RUN_STATE.state().is_admin {
+                if replaces_servers(core) {
                     return Err(error);
                 }
                 logging!(warn, Type::Core, "{error:#}");
@@ -552,8 +552,6 @@ impl CoreManager {
         #[cfg(target_os = "windows")]
         {
             use crate::constants::timing;
-            // Left by a sidecar whose end nobody saw. The service only knows the record of its own cores.
-            restore_adapter_dns(None).await;
             retry_service_start(timing::SERVICE_START_RETRIES, timing::SERVICE_START_RETRY_DELAY, || {
                 service::run_core_by_service(runtime)
             })

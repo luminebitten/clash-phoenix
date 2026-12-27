@@ -169,17 +169,10 @@ async fn stop_child(child: &mut Child, grace: Duration) -> std::io::Result<()> {
     child.kill().await
 }
 
-#[cfg(windows)]
-fn adapter_dns_record() -> std::io::Result<std::path::PathBuf> {
-    Ok(crate::core::paths::service_paths()?
-        .runtime_dir()
-        .join("adapter-dns.json"))
-}
-
 /// Call once the core with the process ID `core` has ended.
 #[cfg(windows)]
 pub(super) async fn restore_adapter_dns(core: Option<u32>) {
-    let restored = tokio::task::spawn_blocking(move || crate::adapter_dns::restore(&adapter_dns_record()?, core)).await;
+    let restored = tokio::task::spawn_blocking(move || crate::adapter_dns::restore(core)).await;
     if let Err(error) = restored.map_err(std::io::Error::other).flatten() {
         warn!("Failed to give the network adapters their DNS servers back: {error}");
     }
@@ -774,7 +767,7 @@ pub async fn run_with_logging(bin_path: &str, args: &[String], owner: &OwnerIden
         let OwnerIdentity::Windows { sid } = owner else {
             return Err(anyhow!("Windows core requires a Windows owner identity"));
         };
-        if let Err(error) = adapter_dns_record().and_then(|record| crate::adapter_dns::save(&record, bin_path)) {
+        if let Err(error) = crate::adapter_dns::save(bin_path) {
             let error = anyhow!(error).context("failed to record the DNS servers of the network adapters");
             if crate::adapter_dns::replaces_servers(bin_path) {
                 return Err(error);

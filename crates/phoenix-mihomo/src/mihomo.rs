@@ -360,9 +360,11 @@ impl Mihomo {
     /// left out, because most cores do not ask for it on a local socket.
     pub fn update_endpoint<S: Into<String>>(&self, socket_path: S, secret: Option<&str>) -> Result<()> {
         let socket_path = socket_path.into();
-        let authorization = secret
-            .filter(|secret| !secret.is_empty())
-            .and_then(|secret| MihomoContext::bearer(secret).ok());
+        let authorization = secret.filter(|secret| !secret.is_empty()).and_then(|secret| {
+            MihomoContext::bearer(secret)
+                .inspect_err(|error| log::warn!("requests carry no secret: {error}"))
+                .ok()
+        });
         let client = Ok(MihomoContext::build_client(&socket_path)?);
         self.ctx.store(Arc::new(MihomoContext {
             socket_path,

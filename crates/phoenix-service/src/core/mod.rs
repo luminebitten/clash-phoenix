@@ -58,8 +58,9 @@ mod test_credentials;
 mod trusted_core_location;
 #[cfg(all(feature = "standalone", unix))]
 mod unix_security;
-#[cfg(all(feature = "standalone", windows))]
-mod windows_security;
+#[cfg(all(windows, any(feature = "client", feature = "standalone")))]
+#[cfg_attr(not(feature = "standalone"), allow(dead_code))]
+pub(crate) mod windows_security;
 
 /// Platform-specific service directory hardening.
 #[cfg(all(feature = "standalone", unix))]

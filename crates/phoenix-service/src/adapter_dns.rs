@@ -4,8 +4,13 @@
 //! it quits by itself after a complete start, so a core that crashed, was killed or was stopped early would leave the
 //! computer without DNS.
 
+use crate::core::{paths::service_paths, windows_security::ensure_private_installer_directory};
 use crate::execution::windows_processes;
-use std::{collections::BTreeMap, io, path::Path};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+};
 use windows_registry::LOCAL_MACHINE;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_PROC_NOT_FOUND},
@@ -30,10 +35,29 @@ const IPV6: &str = "Tcpip6";
 /// The configured servers of each adapter, by address family and interface GUID. None means automatic.
 type Servers = BTreeMap<String, BTreeMap<String, String>>;
 
-/// Records the servers of all adapters in `record` if `core`, which is about to start, may replace them.
-pub fn save(record: &Path, core: &Path) -> io::Result<()> {
+/// The service and an app with admin rights share one record, as only one of them runs a core at a time. Each can
+/// then undo what the other left behind, and the folder is closed to everyone else.
+fn record() -> io::Result<PathBuf> {
+    Ok(service_paths()?.runtime_dir().join("adapter-dns.json"))
+}
+
+/// Creates the folder of the record for an app with admin rights. The service prepares it on its own.
+pub fn prepare_folder() -> io::Result<()> {
+    let paths = service_paths()?;
+    for folder in [paths.persistent_state_dir(), paths.runtime_dir()] {
+        ensure_private_installer_directory(folder).map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+/// Records the servers of all adapters if `core`, which is about to start, may replace them.
+pub fn save(core: &Path) -> io::Result<()> {
+    save_to(&record()?, core)
+}
+
+fn save_to(record: &Path, core: &Path) -> io::Result<()> {
     // A record that is still there belongs to a core whose end nobody saw.
-    restore(record, None)?;
+    restore_from(record, None)?;
     // With any other core, a loopback server that turns up is the choice of the user.
     if !replaces_servers(core) {
         return Ok(());
@@ -49,9 +73,13 @@ pub fn replaces_servers(core: &Path) -> bool {
         .is_some_and(|name| name.to_string_lossy().starts_with("phoenix-meow"))
 }
 
-/// Gives the adapters that a core left on the loopback address the servers in `record` back, and removes the record.
+/// Gives the adapters that a core left on the loopback address their recorded servers back, and removes the record.
 /// Call it once the core has ended; `core` is its process ID.
-pub fn restore(record: &Path, core: Option<u32>) -> io::Result<()> {
+pub fn restore(core: Option<u32>) -> io::Result<()> {
+    restore_from(&record()?, core)
+}
+
+fn restore_from(record: &Path, core: Option<u32>) -> io::Result<()> {
     let saved = match std::fs::read(record) {
         Ok(saved) => saved,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -185,7 +213,7 @@ fn set_live_servers(family: &str, interface: GUID, servers: &str) -> io::Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{IPV4, IPV6, Servers, configured, restore, save, taken_over};
+    use super::{IPV4, IPV6, Servers, configured, restore_from, save_to, taken_over};
 
     fn servers(entries: &[(&str, &str, &str)]) -> Servers {
         let mut servers = Servers::new();
@@ -220,20 +248,24 @@ mod tests {
         ]
         .map(|(family, interface, servers)| (family.to_owned(), interface.to_owned(), servers.to_owned()));
         assert_eq!(taken_over(&saved, &now), given_back);
+        // Nothing is known after an unreadable record, so every adapter on the loopback address becomes automatic.
+        let automatic = taken_over(&Servers::new(), &now);
+        assert_eq!(automatic.len(), 4);
+        assert!(automatic.iter().all(|(_, _, servers)| servers.is_empty()));
     }
 
     #[test]
     fn meow_leaves_a_record_of_every_adapter_until_it_has_ended() -> anyhow::Result<()> {
         let record = std::env::temp_dir().join(format!("phoenix-adapter-dns-{}.json", std::process::id()));
-        save(&record, "phoenix-mihomo.exe".as_ref())?;
+        save_to(&record, "phoenix-mihomo.exe".as_ref())?;
         assert!(!record.exists());
 
-        save(&record, r"C:\cores\phoenix-meow-alpha.exe".as_ref())?;
+        save_to(&record, r"C:\cores\phoenix-meow-alpha.exe".as_ref())?;
         let saved: Servers = serde_json::from_slice(&std::fs::read(&record)?)?;
         assert_eq!(saved, configured()?);
         assert!(saved.values().all(|adapters| !adapters.is_empty()));
 
-        restore(&record, None)?;
+        restore_from(&record, None)?;
         assert!(!record.exists());
         Ok(())
     }
