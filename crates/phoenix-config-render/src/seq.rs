@@ -133,7 +133,9 @@ pub(super) fn is_selector_group(group_map: &Mapping) -> bool {
     })
 }
 
-pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
+/// Applies a companion file to the list `field` of a profile. New nodes also enter a group, and
+/// deleted ones leave all of them.
+pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
     let SeqMap {
         prepend,
         append,

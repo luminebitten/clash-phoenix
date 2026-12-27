@@ -394,8 +394,8 @@ impl GroupForm {
         (form, subscriptions)
     }
 
-    /// Shows another group from its start.
-    fn show(&mut self, row: Option<Row>) {
+    /// Shows the group in a row from its start, also when it is new to the selected row.
+    pub(super) fn show(&mut self, row: Option<Row>) {
         self.selected = row;
         self.stale = true;
         self.invalid.clear();

@@ -3,7 +3,7 @@ use crate::ui::style;
 mod groups;
 mod rows;
 
-use phoenix_config_render::GroupChange;
+use phoenix_config_render::{GroupChange, SeqMap, use_seq};
 use phoenix_profile::subscription::share_links;
 
 use self::groups::{GroupForm, render_groups};
@@ -24,7 +24,7 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _};
 use serde::{Deserialize, Serialize};
-use serde_yaml_ng::Value;
+use serde_yaml_ng::{Mapping, Value};
 
 use super::dialogs;
 use super::format::{validate_ip_cidr, validate_network, validate_port, validate_positive_integer};
@@ -316,7 +316,7 @@ struct RawSequenceYaml {
     delete: Option<Vec<Value>>,
     change: Option<BTreeMap<String, GroupChange>>,
     #[serde(flatten)]
-    extra: serde_yaml_ng::Mapping,
+    extra: Mapping,
 }
 
 #[derive(Debug, Clone)]
@@ -362,7 +362,7 @@ pub(super) struct SequenceEditorState {
     /// Changes to groups of the profile, by name.
     change: BTreeMap<String, GroupChange>,
     metadata: RuleMetadata,
-    extra: serde_yaml_ng::Mapping,
+    extra: Mapping,
     disabled_set: HashSet<String>,
     note_rule: Option<String>,
     note_input: Entity<InputState>,
@@ -476,7 +476,7 @@ fn serialize_sequence(
     delete: &[String],
     change: &BTreeMap<String, GroupChange>,
     metadata: &RuleMetadata,
-    extra: &serde_yaml_ng::Mapping,
+    extra: &Mapping,
 ) -> anyhow::Result<String> {
     #[derive(Serialize)]
     struct Output<'a> {
@@ -488,7 +488,7 @@ fn serialize_sequence(
         #[serde(flatten)]
         metadata: &'a RuleMetadata,
         #[serde(flatten)]
-        extra: &'a serde_yaml_ng::Mapping,
+        extra: &'a Mapping,
     }
     Ok(serde_yaml_ng::to_string(&Output {
         prepend,
@@ -529,7 +529,7 @@ struct SequenceParts {
     delete: Vec<String>,
     change: BTreeMap<String, GroupChange>,
     metadata: RuleMetadata,
-    extra: serde_yaml_ng::Mapping,
+    extra: Mapping,
 }
 
 fn parse_sequence_yaml(raw: &str) -> Result<SequenceParts, String> {
@@ -570,19 +570,22 @@ fn policy_label(name: &str) -> String {
     }
 }
 
-/// What is left of a profile list after a companion file changed it.
-fn merged_items(original: Vec<Value>, companion: &Value) -> Vec<Value> {
+/// Names left in a profile list after a companion file changed it.
+fn merged_names(original: &[Value], companion: &Value) -> Vec<String> {
     let deleted: HashSet<String> = normalize_delete_values(mapping_seq(companion, "delete"))
         .into_iter()
         .collect();
+    let prepend = mapping_seq(companion, "prepend");
+    let append = mapping_seq(companion, "append");
     let kept = original
-        .into_iter()
+        .iter()
         .filter(|item| item_name(item).is_some_and(|name| !deleted.contains(name)));
-    mapping_seq(companion, "prepend")
-        .into_iter()
+    prepend
+        .iter()
         .chain(kept)
-        .chain(mapping_seq(companion, "append"))
-        .filter(|item| item_name(item).is_some())
+        .chain(&append)
+        .filter_map(item_name)
+        .map(str::to_owned)
         .collect()
 }
 
@@ -611,6 +614,22 @@ fn mapping_keys(doc: &Value, key: &str) -> Vec<String> {
         .map_or_default(|sub| sub.keys().filter_map(Value::as_str).map(str::to_owned).collect())
 }
 
+/// The groups and nodes of a profile after its own nodes were added, which also puts them into a group.
+fn groups_and_nodes(profile: &Value, proxies: Value) -> (Vec<Value>, Vec<Value>) {
+    let lists = ["proxies", "proxy-groups"].map(|key| (key.into(), mapping_seq(profile, key).into()));
+    let mut profile = Mapping::from_iter(lists);
+    // Like the core's configuration, this goes without a file that cannot be read.
+    if let Ok(proxies) = serde_yaml_ng::from_value::<SeqMap>(proxies) {
+        profile = use_seq(proxies, profile, "proxies");
+    }
+    let profile = Value::from(profile);
+    let mut nodes = mapping_seq(&profile, "proxies");
+    for node in nodes.iter_mut().filter_map(Value::as_mapping_mut) {
+        node.retain(|key, _| key == "name" || key == "type");
+    }
+    (mapping_seq(&profile, "proxy-groups"), nodes)
+}
+
 async fn read_optional_yaml(uid: Option<&str>) -> Value {
     let Some(uid) = uid.filter(|u| !u.is_empty()) else {
         return Value::Null;
@@ -634,33 +653,25 @@ async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<Sequence
         read_optional_yaml(Some("Merge").filter(|uid| verge.applies_extension(uid))),
     );
 
-    let original_items = match target.kind {
-        SequenceKind::Rules => mapping_seq(&profile_doc, "rules"),
-        SequenceKind::Proxies => mapping_seq(&profile_doc, "proxies"),
-        SequenceKind::Groups => mapping_seq(&profile_doc, "proxy-groups"),
+    let (original_items, nodes) = match target.kind {
+        SequenceKind::Rules => (mapping_seq(&profile_doc, "rules"), Vec::new()),
+        SequenceKind::Proxies => (mapping_seq(&profile_doc, "proxies"), Vec::new()),
+        SequenceKind::Groups => groups_and_nodes(&profile_doc, proxies_doc),
     };
 
     let policies = if target.kind == SequenceKind::Rules {
-        let groups = merged_items(mapping_seq(&profile_doc, "proxy-groups"), &groups_doc);
+        let groups = merged_names(&mapping_seq(&profile_doc, "proxy-groups"), &groups_doc);
         let mut seen = HashSet::new();
         BUILTIN_POLICIES
-            .into_iter()
-            .chain(groups.iter().filter_map(item_name))
-            .filter(|&name| seen.insert(name))
             .map(str::to_owned)
+            .into_iter()
+            .chain(groups)
+            .filter(|name| seen.insert(name.clone()))
             .collect()
     } else {
         Vec::new()
     };
-    let nodes = if target.kind == SequenceKind::Groups {
-        let mut nodes = merged_items(mapping_seq(&profile_doc, "proxies"), &proxies_doc);
-        for node in nodes.iter_mut().filter_map(Value::as_mapping_mut) {
-            node.retain(|key, _| key == "name" || key == "type");
-        }
-        nodes
-    } else {
-        Vec::new()
-    };
+
     let defined = |key: &str| {
         let mut names: Vec<String> = Vec::new();
         for name in [&profile_doc, &merge_doc, &global_merge_doc]
@@ -748,7 +759,7 @@ impl ProfilesPage {
             delete_set: HashSet::new(),
             change: BTreeMap::new(),
             metadata: RuleMetadata::default(),
-            extra: serde_yaml_ng::Mapping::new(),
+            extra: Mapping::new(),
             disabled_set: HashSet::new(),
             note_rule: None,
             note_input,
@@ -1432,15 +1443,26 @@ mod tests {
     }
 
     #[test]
+    fn groups_are_edited_with_the_nodes_that_were_added_to_the_profile() -> serde_yaml_ng::Result<()> {
+        let profile = serde_yaml_ng::from_str(
+            "{proxies: [{name: A, type: ss, port: 1}, {name: B, type: ss}], proxy-groups: [{name: Proxy, type: select, proxies: [A, B]}]}",
+        )?;
+        let proxies = serde_yaml_ng::from_str("{prepend: [{name: Mine, type: vless}], append: [], delete: [B]}")?;
+        let (groups, nodes) = groups_and_nodes(&profile, proxies);
+        let expected: Vec<Value> = serde_yaml_ng::from_str("[{name: Mine, type: vless}, {name: A, type: ss}]")?;
+        assert_eq!(nodes, expected);
+        let mut members: Vec<_> = mapping_seq(&groups[0], "proxies");
+        members.sort_by_key(|name| name.as_str().map(str::to_owned));
+        assert_eq!(members, ["A", "Mine"].map(Value::from));
+        Ok(())
+    }
+
+    #[test]
     fn deleted_members_are_not_offered_again() -> serde_yaml_ng::Result<()> {
         let original: Vec<Value> = serde_yaml_ng::from_str("[{name: A}, {name: B}, {type: direct}]")?;
         let companion = serde_yaml_ng::from_str("{prepend: [{name: C}], append: [{name: D}], delete: [A]}")?;
-        let names = |companion| -> Vec<_> {
-            let items = merged_items(original.clone(), companion);
-            items.iter().filter_map(item_name).map(str::to_owned).collect()
-        };
-        assert_eq!(names(&companion), ["C", "B", "D"]);
-        assert_eq!(names(&Value::Null), ["A", "B"]);
+        assert_eq!(merged_names(&original, &companion), ["C", "B", "D"]);
+        assert_eq!(merged_names(&original, &Value::Null), ["A", "B"]);
         Ok(())
     }
 }

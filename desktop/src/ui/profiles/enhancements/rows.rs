@@ -118,7 +118,7 @@ impl SequenceEditorState {
         if source.index < list.len() && target.index < list.len() {
             let value = list.remove(source.index);
             list.insert(target.index, value);
-            self.select_group(target);
+            self.group.show(Some(target));
             self.mark_visual_changed();
         }
     }
@@ -167,7 +167,7 @@ impl SequenceEditorState {
                 to.insert(0, value);
             }
         }
-        self.select_group(if row.section == Section::Prepend {
+        self.group.show(Some(if row.section == Section::Prepend {
             Row {
                 section: Section::Append,
                 index: self.append.len().saturating_sub(1),
@@ -177,7 +177,7 @@ impl SequenceEditorState {
                 section: Section::Prepend,
                 index: 0,
             }
-        });
+        }));
         self.mark_visual_changed();
     }
 }
