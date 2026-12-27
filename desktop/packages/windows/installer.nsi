@@ -182,14 +182,15 @@ Section "Clash Phoenix"
   ${If} $PreviousPhoenix == 1
     nsExec::ExecToLog '"$INSTDIR\resources\clash-phoenix-service-install.exe" --upgrade-service --install-core "$INSTDIR\phoenix-mihomo.exe" --sha256 "${MIHOMO_SHA256}"'
     Pop $0
-    ${If} $0 != 0
+    ${If} $0 == 0
+      ; Without an owner record this file is the only evidence for a migration retry.
+      Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service.exe"
+    ${Else}
       MessageBox MB_OK|MB_ICONEXCLAMATION "$(Repair)" /SD IDOK
       SetErrorLevel 2
     ${EndIf}
 
-    ; The upgrade helper checks for the old bundle before we remove its files.
     Delete /REBOOTOK "$INSTDIR\verge-mihomo.exe"
-    Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service.exe"
     Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service-install.exe"
     Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service-uninstall.exe"
   ${EndIf}
@@ -259,6 +260,7 @@ Section "Uninstall"
   Delete "$INSTDIR\resources\clash-phoenix-service.exe"
   Delete "$INSTDIR\resources\clash-phoenix-service-install.exe"
   Delete "$INSTDIR\resources\clash-phoenix-service-uninstall.exe"
+  Delete /REBOOTOK "$INSTDIR\resources\clash-verge-service.exe"
   RMDir "$INSTDIR\resources"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

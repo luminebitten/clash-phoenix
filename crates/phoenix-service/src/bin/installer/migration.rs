@@ -111,11 +111,16 @@ fn check_profiles(directory: &Path, check: impl Fn(&Path) -> Result<Verge>) -> R
     Ok(Verge::Absent)
 }
 
-pub(super) fn part_with_shared_service() {
-    if !cfg!(feature = "test")
-        && let Err(error) = platform::part()
-    {
-        eprintln!("Could not part with the shared Clash Verge service: {error:#}");
+pub(super) fn part_with_shared_service() -> Result<()> {
+    if cfg!(feature = "test") {
+        return Ok(());
+    }
+    platform::part().context("Could not part with the shared Clash Verge service")
+}
+
+pub(super) fn try_part_with_shared_service() {
+    if let Err(error) = part_with_shared_service() {
+        eprintln!("{error:#}");
     }
 }
 
