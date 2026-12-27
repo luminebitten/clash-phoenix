@@ -203,8 +203,10 @@ impl Drop for NativePreferences {
 
 fn fixture_root() -> Result<PathBuf> {
     ensure!(
-        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true") && unsafe { platform_lib::geteuid() } == 0,
-        "native proxy regression requires root on a disposable GitHub runner"
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted")
+            && unsafe { platform_lib::geteuid() } == 0,
+        "native proxy regression requires root on a GitHub-hosted runner"
     );
     Ok(PathBuf::from(std::env::var("RUNNER_TEMP")?).join("service-native-proxy-regression"))
 }
