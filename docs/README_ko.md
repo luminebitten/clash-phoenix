@@ -34,7 +34,7 @@ v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri �
 
 Mihomo는 앱에 들어 있어요. 설정 > Clash 코어에서 [Clash Rust](https://github.com/oxi-proxy/clash-rs)나 [Meow](https://github.com/meow-rs/meow-rs), 그리고 세 코어 각각의 알파 버전을 내려받아 전환할 수 있어요. Phoenix는 먼저 새 코어로 프로필을 검사해요. 코어가 프로필을 거부하거나 시작하지 못하면 이전 코어가 계속 실행돼요.
 
-잘 모르겠다면 Mihomo를 그대로 쓰세요. 프로필은 Mihomo 형식으로 작성되고, 지원하는 노드 유형도 가장 많아요. Clash Rust에서는 Tor와 사이트마다 가장 잘 되는 노드를 학습하는 Smart 그룹을 쓸 수 있어요. Phoenix의 그룹 편집기에는 Smart 유형이 없어서 프로필의 YAML에 직접 적어야 해요. Meow는 규칙과 DNS 설정이 Clash Rust보다 Mihomo에 더 가까워요. Windows에서 Meow는 TUN을 켠 채로 시작하는 데 약 6초가 걸리고, TUN을 켜거나 끌 때마다 다시 시작돼요.
+잘 모르겠다면 Mihomo를 그대로 쓰세요. 프로필은 Mihomo 형식으로 작성되고, 지원하는 노드 유형도 가장 많아요. Clash Rust에서는 Tor와 사이트마다 가장 잘 되는 노드를 학습하는 Smart 그룹을 쓸 수 있어요. Clash Rust가 선택되어 있을 때는 그룹 편집기에서 Smart를 고를 수 있고, 다른 코어에서는 이런 그룹이 지연이 가장 낮은 노드를 써요. Meow는 규칙과 DNS 설정이 Clash Rust보다 Mihomo에 더 가까워요. Windows에서 Meow는 TUN을 켠 채로 시작하는 데 약 6초가 걸리고, TUN을 켜거나 끌 때마다 다시 시작돼요.
 
 | | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
 | --- | --- | --- | --- |
