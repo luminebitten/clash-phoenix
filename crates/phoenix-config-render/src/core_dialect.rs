@@ -3,8 +3,12 @@
 
 use crate::{BUILTIN_POLICIES, is_set, seq::proxy_name, take_mapping};
 use fancy_regex::{Regex, RegexBuilder};
+use phoenix_logging::{Type, logging};
 use serde_yaml_ng::{Mapping, Value};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreDialect {
@@ -23,6 +27,8 @@ const TEST_URL: &str = "https://www.gstatic.com/generate_204";
 const TEST_INTERVAL: u64 = 300;
 /// A subscription can bring a pattern that takes very long. Usual ones need up to 1000 steps for a name of 200 characters.
 const MATCH_STEPS: usize = 10_000;
+/// The same for all filters of a profile together. 2000 nodes in 100 groups take about a quarter of a second.
+const MATCH_TIME: Duration = Duration::from_secs(3);
 
 /// Keeps what a setting is for where `core` offers another way to it, and leaves the setting out
 /// where it does not.
@@ -76,15 +82,31 @@ fn adapter_type(kind: &str) -> &str {
     }
 }
 
-fn patterns(group: &Mapping, key: &str) -> Vec<Regex> {
-    group
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|patterns| !patterns.is_empty())
-        .into_iter()
-        .flat_map(|patterns| patterns.split('`'))
-        .filter_map(|pattern| RegexBuilder::new(pattern).backtrack_limit(MATCH_STEPS).build().ok())
-        .collect()
+/// Reads and applies the filters of groups until the time is up. After that, they leave no node out.
+struct Matcher {
+    until: Instant,
+}
+
+impl Matcher {
+    fn expired(&self) -> bool {
+        Instant::now() >= self.until
+    }
+
+    fn patterns(&self, group: &Mapping, key: &str) -> Vec<Regex> {
+        group
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|patterns| !patterns.is_empty())
+            .into_iter()
+            .flat_map(|patterns| patterns.split('`'))
+            .take_while(|_| !self.expired())
+            .filter_map(|pattern| RegexBuilder::new(pattern).backtrack_limit(MATCH_STEPS).build().ok())
+            .collect()
+    }
+
+    fn matches(&self, pattern: &Regex, name: &str) -> bool {
+        !self.expired() && pattern.is_match(name).unwrap_or(false)
+    }
 }
 
 /// Lists the nodes of the profile that Mihomo would put into each group. Clash Rust knows neither
@@ -119,8 +141,18 @@ fn expand_group_members(config: &mut Mapping, core: CoreDialect) {
             }
         }
     }
+    let matcher = Matcher {
+        until: Instant::now() + MATCH_TIME,
+    };
     for group in groups.iter_mut().filter_map(Value::as_mapping_mut) {
-        expand_group(group, &names, &providers, &types, core);
+        expand_group(group, &names, &providers, &types, &matcher, core);
+    }
+    if matcher.expired() {
+        logging!(
+            warn,
+            Type::Config,
+            "the group filters of the profile took too long; some groups have all nodes"
+        );
     }
     config.insert("proxy-groups".into(), groups.into());
 }
@@ -130,6 +162,7 @@ fn expand_group(
     names: &[&str],
     providers: &[&str],
     types: &HashMap<String, String>,
+    matcher: &Matcher,
     core: CoreDialect,
 ) {
     let all = group.remove("include-all") == Some(Value::Bool(true));
@@ -144,8 +177,8 @@ fn expand_group(
         );
     }
     let with_providers = group.get("use").is_some_and(is_set);
-    let filters = patterns(group, "filter");
-    let excluded = patterns(group, "exclude-filter");
+    let filters = matcher.patterns(group, "filter");
+    let excluded = matcher.patterns(group, "exclude-filter");
     let exclude_type = group.get("exclude-type").cloned().unwrap_or_default();
     let exclude_type = exclude_type.as_str().unwrap_or_default();
     if core == CoreDialect::ClashRs {
@@ -167,16 +200,18 @@ fn expand_group(
         None | Some(Value::Null) => Vec::new(),
         _ => return,
     };
-    // Each matching pattern adds one copy. Explicit members bypass the positive filter.
-    if all_nodes && filters.is_empty() {
-        members.extend_from_slice(names);
-    } else if all_nodes {
-        for &name in names {
-            for filter in &filters {
-                if filter.is_match(name).unwrap_or(false) {
-                    members.push(name);
-                }
-            }
+    // Explicit members bypass the positive filter.
+    if all_nodes {
+        let explicit = members.len();
+        members.extend(
+            names
+                .iter()
+                .filter(|name| filters.iter().any(|re| matcher.matches(re, name))),
+        );
+        // An empty group would connect directly.
+        if filters.is_empty() || matcher.expired() {
+            members.truncate(explicit);
+            members.extend_from_slice(names);
         }
     }
     // With another provider, Mihomo orders by the first matching pattern and keeps each name once.
@@ -186,12 +221,12 @@ fn expand_group(
         members.sort_by_cached_key(|name| {
             filters
                 .iter()
-                .position(|re| re.is_match(name).unwrap_or(false))
+                .position(|re| matcher.matches(re, name))
                 .unwrap_or(usize::MAX)
         });
     }
     members.retain(|&name| {
-        !excluded.iter().any(|re| re.is_match(name).unwrap_or(false))
+        !excluded.iter().any(|re| matcher.matches(re, name))
             && !types
                 .get(name)
                 .is_some_and(|kind| exclude_type.split('|').any(|t| t.eq_ignore_ascii_case(kind)))
@@ -391,7 +426,7 @@ fn connect_directly(config: &mut Mapping, networks: &[Value]) {
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "tests assert by panicking")]
 mod tests {
-    use super::{CoreDialect, Mapping, Value, adapt_to_core};
+    use super::{CoreDialect, HashMap, Instant, Mapping, Matcher, Value, adapt_to_core, expand_group};
 
     fn adapted(yaml: &str, core: CoreDialect) -> Mapping {
         let mut config = mapping(yaml);
@@ -426,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn clash_rust_gets_explicit_members_then_each_match_in_node_order() {
+    fn clash_rust_gets_explicit_members_then_the_matches_by_name() {
         let config = adapted(
             "
 proxies: [{name: Z, type: ss}, {name: traffic, type: socks5}, {name: A, type: socks5}, {name: B, type: ss}]
@@ -443,7 +478,7 @@ proxy-groups:
                 "
 g:
 - {name: Other, type: select, proxies: [DIRECT]}
-- {name: Auto, type: smart, proxies: [Other, DIRECT, A, A, B, Z, Z]}
+- {name: Auto, type: smart, proxies: [Other, DIRECT, A, A, B, Z]}
 - {name: Pick, type: select, proxies: [DIRECT]}
 "
             )["g"]
@@ -472,6 +507,21 @@ g:
 "
             )["g"]
         );
+    }
+
+    #[test]
+    fn filters_that_take_too_long_leave_no_node_out() {
+        let mut group = mapping("{type: select, proxies: [B], include-all: true, filter: A, exclude-filter: B}");
+        let late = Matcher { until: Instant::now() };
+        expand_group(
+            &mut group,
+            &["A", "B"],
+            &[],
+            &HashMap::new(),
+            &late,
+            CoreDialect::ClashRs,
+        );
+        assert_eq!(group, mapping("{type: select, proxies: [B, A, B]}"));
     }
 
     #[test]
