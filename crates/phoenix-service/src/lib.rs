@@ -1,3 +1,5 @@
+#[cfg(all(windows, any(feature = "client", feature = "standalone")))]
+pub mod adapter_dns;
 mod channel;
 mod core;
 #[cfg(any(feature = "client", feature = "standalone"))]
@@ -57,6 +59,32 @@ pub static IPC_PATH: &str = r"\\.\pipe\clash-phoenix-service-test";
 #[cfg(any(feature = "standalone", feature = "client"))]
 pub static IPC_AUTH_EXPECT: &str =
     r#"A thing of beauty is a joy for ever. Its loveliness increases; it will never pass into nothingness."#;
+
+/// The cores this service approves and runs, named without the platform's executable suffix.
+pub const CORE_NAMES: &[&str] = &[
+    "phoenix-mihomo",
+    "phoenix-mihomo-alpha",
+    "phoenix-clash-rs",
+    "phoenix-clash-rs-alpha",
+    "phoenix-meow",
+    "phoenix-meow-alpha",
+];
+
+/// The environment every core runs in. A core ignores the variables of the others.
+pub const CORE_ENVIRONMENT: [(&str, &str); 2] = [
+    // Meow colors its output even when it is not writing to a terminal.
+    ("NO_COLOR", "1"),
+    // Clash Rust then reads the geo databases Phoenix ships and leaves the cache of Mihomo alone.
+    ("CLASH_RS_COMPATIBILITY_MODE", "1"),
+];
+
+/// Whether `file_name` is the executable of one of [`CORE_NAMES`] on this platform.
+#[cfg(any(feature = "standalone", feature = "client", test))]
+pub(crate) fn is_core_file_name(file_name: &str) -> bool {
+    file_name
+        .strip_suffix(std::env::consts::EXE_SUFFIX)
+        .is_some_and(|stem| CORE_NAMES.contains(&stem))
+}
 
 pub static VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const PROTOCOL_EPOCH: u16 = 2;

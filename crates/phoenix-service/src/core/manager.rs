@@ -115,6 +115,8 @@ impl ChildGuard {
         }
         result?;
         self.child.take();
+        #[cfg(windows)]
+        restore_adapter_dns(child_id).await;
         self.drain_output().await;
         info!("Core ({:?}) stopped", child_id);
         Ok(())
@@ -165,6 +167,22 @@ async fn stop_child(child: &mut Child, grace: Duration) -> std::io::Result<()> {
         }
     }
     child.kill().await
+}
+
+#[cfg(windows)]
+fn adapter_dns_record() -> std::io::Result<std::path::PathBuf> {
+    Ok(crate::core::paths::service_paths()?
+        .runtime_dir()
+        .join("adapter-dns.json"))
+}
+
+/// Call once the core with the process ID `core` has ended.
+#[cfg(windows)]
+pub(super) async fn restore_adapter_dns(core: Option<u32>) {
+    let restored = tokio::task::spawn_blocking(move || crate::adapter_dns::restore(&adapter_dns_record()?, core)).await;
+    if let Err(error) = restored.map_err(std::io::Error::other).flatten() {
+        warn!("Failed to give the network adapters their DNS servers back: {error}");
+    }
 }
 
 impl Drop for ChildGuard {
@@ -244,10 +262,11 @@ fn core_args(config: &ClashConfig) -> Vec<String> {
         config.core_config.config_dir.clone(),
         "-f".to_string(),
         config.core_config.config_path.clone(),
+        // Mihomo also takes one dash; Clash Rust and Meow only two.
         if cfg!(windows) {
-            "-ext-ctl-pipe".to_string()
+            "--ext-ctl-pipe".to_string()
         } else {
-            "-ext-ctl-unix".to_string()
+            "--ext-ctl-unix".to_string()
         },
         config.core_config.core_ipc_path.clone(),
     ]
@@ -519,6 +538,8 @@ impl CoreManager {
                 let Some(mut current_guard) = child_guard.take() else {
                     break;
                 };
+                #[cfg(windows)]
+                let core = current_guard.id();
 
                 let wait_result = {
                     let Some(child) = current_guard.inner() else {
@@ -559,6 +580,8 @@ impl CoreManager {
                 }
                 set_core_lifecycle_state(ServiceLifecycleState::RecoveringCore);
 
+                #[cfg(windows)]
+                restore_adapter_dns(core).await;
                 // Dropping the guard cancels its readers.
                 current_guard.drain_output().await;
                 let _ = current_guard.take();
@@ -748,9 +771,13 @@ pub async fn run_with_logging(bin_path: &str, args: &[String], owner: &OwnerIden
         let OwnerIdentity::Windows { sid } = owner else {
             return Err(anyhow!("Windows core requires a Windows owner identity"));
         };
+        if let Err(error) = adapter_dns_record().and_then(|record| crate::adapter_dns::save(&record, bin_path)) {
+            warn!("Failed to record the DNS servers of the network adapters: {error}");
+        }
         Command::new(bin_path)
             .kill_on_drop(true)
             .args(args)
+            .envs(crate::CORE_ENVIRONMENT)
             .env("LISTEN_NAMEDPIPE_SDDL", windows_owner_pipe_sddl(sid))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -763,6 +790,7 @@ pub async fn run_with_logging(bin_path: &str, args: &[String], owner: &OwnerIden
         Command::new(bin_path)
             .kill_on_drop(true)
             .args(args)
+            .envs(crate::CORE_ENVIRONMENT)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .pre_exec(|| {

@@ -175,13 +175,18 @@ impl IClashTemp {
             socks_port: Self::guard_socks_port(config),
             port: Self::guard_port(config),
             server: Self::guard_client_ctrl(config),
-            secret: config.get("secret").and_then(|value| match value {
-                Value::String(val_str) => Some(val_str.clone()),
-                Value::Bool(val_bool) => Some(val_bool.to_string()),
-                Value::Number(val_num) => Some(val_num.to_string()),
-                _ => None,
-            }),
+            secret: Self::controller_secret(config),
         }
+    }
+
+    /// The secret a core started with `config` expects from controller clients.
+    pub(crate) fn controller_secret(config: &Mapping) -> Option<String> {
+        config.get("secret").and_then(|value| match value {
+            Value::String(val_str) => Some(val_str.clone()),
+            Value::Bool(val_bool) => Some(val_bool.to_string()),
+            Value::Number(val_num) => Some(val_num.to_string()),
+            _ => None,
+        })
     }
 
     /// 容错读取当前代理模式。

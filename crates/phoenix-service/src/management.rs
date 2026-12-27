@@ -166,11 +166,7 @@ impl PreparedCores {
         };
         for core in cores {
             anyhow::ensure!(
-                [
-                    format!("phoenix-mihomo{}", std::env::consts::EXE_SUFFIX),
-                    format!("phoenix-mihomo-alpha{}", std::env::consts::EXE_SUFFIX)
-                ]
-                .contains(&core.name),
+                crate::is_core_file_name(&core.name),
                 "unsupported core name {}",
                 core.name
             );

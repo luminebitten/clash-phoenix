@@ -28,6 +28,12 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是�
 
 可以把分享链接（`ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`、`hysteria2`、`tuic`、`wireguard`、`http`、`socks`）或 Base64 列表粘贴到已有订阅或新建订阅里。网页订阅链接还是照常按订阅导入。新建订阅时可以复制另一个订阅的规则、规则集和代理组，复制过来的代理组会自动用上新订阅里的节点。添加的节点在更新订阅后不会丢，会出现在「编辑节点」里，也不会改动本地 YAML 文件（注释也会原样保留）。
 
+## 选择内核
+
+应用自带 Mihomo。在「设置」>「Clash 内核」中还可以下载 [Clash Rust](https://github.com/oxi-proxy/clash-rs) 或 [Meow](https://github.com/meow-rs/meow-rs)，以及这三种内核各自的 Alpha 版本，并随时切换。Phoenix 会先用新内核检查当前配置；如果新内核不接受该配置或无法启动，原来的内核会继续运行。
+
+各内核支持的功能并不相同。Mihomo 能接受的配置，可能包含 Clash Rust 或 Meow 会拒绝或忽略的节点类型或选项。
+
 ## 广告拦截
 
 ![「广告拦截」对话框，订阅已添加 AdGuard DNS filter 和 EasyList](zh/ad_blocking.png)

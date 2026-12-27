@@ -17,12 +17,19 @@ pub(super) fn ensure_startup_reconciled() -> Result<()> {
     Ok(())
 }
 
+/// No core of an earlier service runs any more.
+async fn finish_reconciliation() {
+    #[cfg(windows)]
+    crate::core::manager::restore_adapter_dns(None).await;
+    STARTUP_RECONCILED.store(true, Ordering::Release);
+}
+
 pub async fn reconcile_service_startup() -> Result<()> {
     STARTUP_RECONCILED.store(false, Ordering::Release);
     info!("Running service startup reconciliation");
 
     let Some(record) = read_core_runtime_record().await? else {
-        STARTUP_RECONCILED.store(true, Ordering::Release);
+        finish_reconciliation().await;
         return Ok(());
     };
 
@@ -37,7 +44,7 @@ pub async fn reconcile_service_startup() -> Result<()> {
         terminate_process_if_identity(record.pid, &record.identity, CORE_TERM_GRACE).await?;
         cleanup_core_socket(&record.ipc_path).await;
         remove_core_runtime_record().await;
-        STARTUP_RECONCILED.store(true, Ordering::Release);
+        finish_reconciliation().await;
         return Ok(());
     }
 
@@ -58,6 +65,6 @@ pub async fn reconcile_service_startup() -> Result<()> {
     }
 
     remove_core_runtime_record().await;
-    STARTUP_RECONCILED.store(true, Ordering::Release);
+    finish_reconciliation().await;
     Ok(())
 }

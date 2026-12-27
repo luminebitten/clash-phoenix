@@ -220,7 +220,11 @@ fn require_no_unix_core_processes(processes: &str, include_service: bool) -> Res
     for process in processes.lines() {
         let executable = Path::new(process.trim());
         let name = executable.file_name().and_then(|name| name.to_str()).unwrap_or("");
-        if ["phoenix-mihomo", "phoenix-mihomo-alpha", "phoenix-mihomo-"].contains(&name) {
+        // Linux cuts the reported name to 15 bytes.
+        if crate::CORE_NAMES
+            .iter()
+            .any(|core| name == *core || name == &core[..core.len().min(15)])
+        {
             remaining_core.get_or_insert(name);
         }
         if include_service && ["clash-phoenix-service", "clash-phoenix-s"].contains(&name) {
@@ -266,6 +270,8 @@ pub async fn reserve_sidecar() -> Result<CoreExecutionGuard> {
 #[cfg(windows)]
 #[path = "execution_windows.rs"]
 mod windows_fallback;
+#[cfg(windows)]
+pub(crate) use windows_fallback::windows_processes;
 
 #[cfg(windows)]
 #[path = "execution_windows_lock.rs"]
@@ -354,7 +360,11 @@ mod tests {
     #[test]
     fn linux_comm_matches_only_phoenix_even_when_truncated() {
         for ipc_failed in [false, true] {
-            assert!(require_no_unix_core_processes(&"phoenix-mihomo-alpha"[..15], ipc_failed).is_err());
+            for core in crate::CORE_NAMES {
+                assert!(require_no_unix_core_processes(core, ipc_failed).is_err(), "{core}");
+                let comm = &core[..core.len().min(15)];
+                assert!(require_no_unix_core_processes(comm, ipc_failed).is_err(), "{comm}");
+            }
             assert!(
                 require_no_unix_core_processes("clash-verge-ser\nverge-mihomo\nverge-mihomo-al", ipc_failed).is_ok()
             );

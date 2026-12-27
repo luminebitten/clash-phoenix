@@ -1,0 +1,218 @@
+//! Puts the DNS servers of the Windows network adapters back after a core that replaced them.
+//!
+//! While TUN is on, Meow points every adapter at its own DNS server on the loopback address. It undoes that only when
+//! it quits by itself after a complete start, so a core that crashed, was killed or was stopped early would leave the
+//! computer without DNS.
+
+use crate::execution::windows_processes;
+use std::{collections::BTreeMap, io, path::Path};
+use windows_registry::LOCAL_MACHINE;
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, ERROR_PROC_NOT_FOUND},
+    NetworkManagement::IpHelper::{
+        DNS_INTERFACE_SETTINGS, DNS_INTERFACE_SETTINGS_VERSION1, DNS_SETTING_IPV6, DNS_SETTING_NAMESERVER,
+    },
+    Storage::FileSystem::SYNCHRONIZE,
+    System::{
+        LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
+        Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject},
+    },
+};
+use windows_sys::core::{GUID, s, w};
+
+const IPV4: &str = "Tcpip";
+const IPV6: &str = "Tcpip6";
+
+/// The configured servers of each adapter, by address family and interface GUID. None means automatic.
+type Servers = BTreeMap<String, BTreeMap<String, String>>;
+
+/// Records the servers of all adapters in `record` if `core`, which is about to start, may replace them.
+pub fn save(record: &Path, core: &Path) -> io::Result<()> {
+    // A record that is still there belongs to a core whose end nobody saw.
+    restore(record, None)?;
+    // With any other core, a loopback server that turns up is the choice of the user.
+    if !core
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("phoenix-meow"))
+    {
+        return Ok(());
+    }
+    let temporary = record.with_extension("tmp");
+    std::fs::write(&temporary, serde_json::to_vec(&configured()?)?)?;
+    std::fs::rename(temporary, record)
+}
+
+/// Gives the adapters that a core left on the loopback address the servers in `record` back, and removes the record.
+/// Call it once the core has ended; `core` is its process ID.
+pub fn restore(record: &Path, core: Option<u32>) -> io::Result<()> {
+    let saved = match std::fs::read(record) {
+        Ok(saved) => saved,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if let Some(core) = core {
+        end_shells_of(core)?;
+    }
+    // An unreadable record says nothing about the adapters, which then become automatic.
+    let saved = serde_json::from_slice(&saved).unwrap_or_default();
+    for (family, interface, servers) in taken_over(&saved, &configured()?) {
+        set_servers(&family, &interface, &servers)?;
+    }
+    std::fs::remove_file(record)
+}
+
+fn interfaces(family: &str) -> String {
+    format!(r"SYSTEM\CurrentControlSet\Services\{family}\Parameters\Interfaces")
+}
+
+fn configured() -> io::Result<Servers> {
+    let mut servers = Servers::new();
+    for family in [IPV4, IPV6] {
+        let interfaces = LOCAL_MACHINE.open(interfaces(family))?;
+        let of_family = servers.entry(family.to_owned()).or_default();
+        for interface in interfaces.keys()? {
+            let configured = interfaces
+                .open(&interface)
+                .and_then(|key| key.get_string("NameServer"))
+                .unwrap_or_default();
+            of_family.insert(interface, configured);
+        }
+    }
+    Ok(servers)
+}
+
+/// The adapters now on the loopback address that were not when `saved` was made, with the servers they need.
+fn taken_over(saved: &Servers, now: &Servers) -> Vec<(String, String, String)> {
+    let mut changed = Vec::new();
+    for (family, adapters) in now {
+        let loopback = if family == IPV6 { "::1" } else { "127.0.0.1" };
+        for (interface, servers) in adapters {
+            let before = saved
+                .get(family)
+                .and_then(|adapters| adapters.get(interface))
+                .map_or("", String::as_str);
+            if servers == loopback && before != loopback {
+                changed.push((family.clone(), interface.clone(), before.to_owned()));
+            }
+        }
+    }
+    changed
+}
+
+/// Ends the PowerShell processes with which Meow changes the adapters. They outlive it and would go on.
+fn end_shells_of(core: u32) -> io::Result<()> {
+    for process in windows_processes().map_err(io::Error::other)? {
+        if process.parent != core || !process.name.eq_ignore_ascii_case("powershell.exe") {
+            continue;
+        }
+        // SAFETY: the handle is checked before use and closed once.
+        unsafe {
+            let handle = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, 0, process.id);
+            if !handle.is_null() {
+                TerminateProcess(handle, 1);
+                WaitForSingleObject(handle, 1000);
+                CloseHandle(handle);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn set_servers(family: &str, interface: &str, servers: &str) -> io::Result<()> {
+    if set_live_servers(family, interface, servers).is_ok() {
+        return Ok(());
+    }
+    // An adapter that is not connected right now has only its configuration.
+    LOCAL_MACHINE
+        .options()
+        .read()
+        .write()
+        .open(format!(r"{}\{interface}", interfaces(family)))?
+        .set_string("NameServer", servers)?;
+    Ok(())
+}
+
+fn set_live_servers(family: &str, interface: &str, servers: &str) -> io::Result<()> {
+    type SetInterfaceDnsSettings = unsafe extern "system" fn(GUID, *const DNS_INTERFACE_SETTINGS) -> u32;
+
+    let digits: String = interface.chars().filter(char::is_ascii_hexdigit).collect();
+    let interface = u128::from_str_radix(&digits, 16).map_err(io::Error::other)?;
+    let mut servers: Vec<u16> = servers.encode_utf16().chain([0]).collect();
+    let settings = DNS_INTERFACE_SETTINGS {
+        Version: DNS_INTERFACE_SETTINGS_VERSION1,
+        Flags: u64::from(DNS_SETTING_NAMESERVER | if family == IPV6 { DNS_SETTING_IPV6 } else { 0 }),
+        NameServer: servers.as_mut_ptr(),
+        ..DNS_INTERFACE_SETTINGS::default()
+    };
+    // Windows 10 has this function since version 2004, so it cannot be linked directly.
+    // SAFETY: the signature is the documented one, and `servers` outlives the call.
+    let status = unsafe {
+        let library = LoadLibraryExW(w!("iphlpapi.dll"), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        match GetProcAddress(library, s!("SetInterfaceDnsSettings")) {
+            Some(function) => std::mem::transmute::<unsafe extern "system" fn() -> isize, SetInterfaceDnsSettings>(
+                function,
+            )(GUID::from_u128(interface), &raw const settings),
+            None => ERROR_PROC_NOT_FOUND,
+        }
+    };
+    match status {
+        0 => Ok(()),
+        status => Err(io::Error::from_raw_os_error(status as i32)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{IPV4, IPV6, Servers, configured, restore, save, taken_over};
+
+    fn servers(entries: &[(&str, &str, &str)]) -> Servers {
+        let mut servers = Servers::new();
+        for (family, interface, configured) in entries {
+            servers
+                .entry((*family).to_owned())
+                .or_default()
+                .insert((*interface).to_owned(), (*configured).to_owned());
+        }
+        servers
+    }
+
+    #[test]
+    fn only_adapters_a_core_took_over_are_given_back() {
+        let saved = servers(&[
+            (IPV4, "{wifi}", ""),
+            (IPV6, "{wifi}", "2400:3200::1"),
+            (IPV4, "{own resolver}", "127.0.0.1"),
+            (IPV4, "{changed since}", ""),
+        ]);
+        let now = servers(&[
+            (IPV4, "{wifi}", "127.0.0.1"),
+            (IPV6, "{wifi}", "::1"),
+            (IPV4, "{own resolver}", "127.0.0.1"),
+            (IPV4, "{changed since}", "1.1.1.1"),
+            (IPV4, "{plugged in since}", "127.0.0.1"),
+        ]);
+        let given_back = [
+            (IPV4, "{plugged in since}", ""),
+            (IPV4, "{wifi}", ""),
+            (IPV6, "{wifi}", "2400:3200::1"),
+        ]
+        .map(|(family, interface, servers)| (family.to_owned(), interface.to_owned(), servers.to_owned()));
+        assert_eq!(taken_over(&saved, &now), given_back);
+    }
+
+    #[test]
+    fn meow_leaves_a_record_of_every_adapter_until_it_has_ended() -> anyhow::Result<()> {
+        let record = std::env::temp_dir().join(format!("phoenix-adapter-dns-{}.json", std::process::id()));
+        save(&record, "phoenix-mihomo.exe".as_ref())?;
+        assert!(!record.exists());
+
+        save(&record, r"C:\cores\phoenix-meow-alpha.exe".as_ref())?;
+        let saved: Servers = serde_json::from_slice(&std::fs::read(&record)?)?;
+        assert_eq!(saved, configured()?);
+        assert!(saved.values().all(|adapters| !adapters.is_empty()));
+
+        restore(&record, None)?;
+        assert!(!record.exists());
+        Ok(())
+    }
+}

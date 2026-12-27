@@ -1,4 +1,7 @@
-use crate::core::{CoreManager, manager::RunningMode};
+use crate::{
+    config::ClashCore,
+    core::{CoreManager, manager::RunningMode},
+};
 use anyhow::Result;
 use phoenix_logging::{Type, logging};
 use std::{
@@ -85,13 +88,9 @@ pub fn find_target_icons(target: &str) -> Result<Option<String>> {
 }
 
 /// Downloaded cores sit beside the app home, which is the core's own home dir and writable by subscriptions.
-pub fn clash_core_path(core: &str) -> Result<PathBuf> {
-    anyhow::ensure!(
-        crate::config::IVerge::VALID_CLASH_CORES.contains(&core),
-        "invalid clash core: {core}"
-    );
-    let name = format!("{core}{}", std::env::consts::EXE_SUFFIX);
-    if core == crate::config::IVerge::BUNDLED_CLASH_CORE {
+pub fn clash_core_path(core: ClashCore) -> Result<PathBuf> {
+    let name = format!("{}{}", core.id(), std::env::consts::EXE_SUFFIX);
+    if core.is_bundled() {
         Ok(std::env::current_exe()?.with_file_name(name))
     } else {
         ::dirs::data_dir()
@@ -101,7 +100,7 @@ pub fn clash_core_path(core: &str) -> Result<PathBuf> {
 }
 
 /// Keeps a downloaded core from before cores were named after Phoenix.
-pub fn rename_downloaded_core(core: &str) -> Result<()> {
+pub fn rename_downloaded_core(core: ClashCore) -> Result<()> {
     let target = clash_core_path(core)?;
     let earlier = target.with_file_name(earlier_core_file(core));
     if earlier.is_file() && !target.exists() {
@@ -110,19 +109,19 @@ pub fn rename_downloaded_core(core: &str) -> Result<()> {
     Ok(())
 }
 
-fn earlier_core_file(core: &str) -> String {
+fn earlier_core_file(core: ClashCore) -> String {
     format!(
         "{}{}",
-        core.replacen("phoenix-", "verge-", 1),
+        core.id().replacen("phoenix-", "verge-", 1),
         std::env::consts::EXE_SUFFIX
     )
 }
 
 /// Earlier versions bundled every core beside the app, and an in-place Windows upgrade leaves it there.
-pub fn adopt_legacy_core(core: &str) -> Result<()> {
+pub fn adopt_legacy_core(core: ClashCore) -> Result<()> {
     let target = clash_core_path(core)?;
     let legacy = std::env::current_exe()?.with_file_name(earlier_core_file(core));
-    anyhow::ensure!(legacy.is_file(), "no bundled copy of {core}");
+    anyhow::ensure!(legacy.is_file(), "no bundled copy of {}", core.id());
     if let Some(directory) = target.parent() {
         fs::create_dir_all(directory)?;
     }

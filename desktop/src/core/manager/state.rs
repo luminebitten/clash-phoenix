@@ -3,7 +3,7 @@ use super::claim_core_readiness_generation;
 use super::{CoreManager, PROFILE_SELECTIONS_PENDING_COMMIT, RunningMode};
 use crate::{
     AsyncHandler,
-    config::{Config, runtime::RuntimeSnapshot},
+    config::{Config, IClashTemp, runtime::RuntimeSnapshot},
     core::{handle, logger::Logger, manager::CLASH_LOGGER, proxy_control, service},
     logging,
     utils::dirs,
@@ -27,7 +27,7 @@ use tokio::task::{JoinError, JoinHandle};
 
 pub(super) fn explain_core_occupancy(error: anyhow::Error) -> anyhow::Error {
     let detail = error.to_string();
-    if detail.starts_with("process phoenix-mihomo") && detail.ends_with("; refusing a second core") {
+    if detail.starts_with("process phoenix-") && detail.ends_with("; refusing a second core") {
         error.context(phoenix_i18n::t!("core.alreadyRunning").into_owned())
     } else {
         error
@@ -254,12 +254,34 @@ fn format_termination_message(status: std::io::Result<std::process::ExitStatus>)
     }
 }
 
+#[cfg(target_os = "windows")]
+fn adapter_dns_record() -> std::io::Result<std::path::PathBuf> {
+    dirs::app_home_dir()
+        .map(|home| home.join("adapter-dns.json"))
+        .map_err(std::io::Error::other)
+}
+
+#[cfg(target_os = "windows")]
+async fn restore_adapter_dns(core: Option<u32>) {
+    let restored =
+        tokio::task::spawn_blocking(move || phoenix_service::adapter_dns::restore(&adapter_dns_record()?, core)).await;
+    if let Err(error) = restored.map_err(std::io::Error::other).flatten() {
+        logging!(
+            warn,
+            Type::Core,
+            "failed to give the network adapters their DNS servers back: {error}"
+        );
+    }
+}
+
 async fn monitor_sidecar_process(
     mut child: tokio::process::Child,
     core_readiness_generation: u64,
     terminated: oneshot::Sender<()>,
     kill_rx: oneshot::Receiver<KillReply>,
 ) {
+    #[cfg(target_os = "windows")]
+    let pid = child.id();
     let stdout_drain = child.stdout.take().map(|out| tokio::spawn(drain_sidecar_output(out)));
     let stderr_drain = child.stderr.take().map(|err| tokio::spawn(drain_sidecar_output(err)));
     let mut kill_rx = Some(kill_rx);
@@ -282,6 +304,9 @@ async fn monitor_sidecar_process(
             }
         }
     };
+
+    #[cfg(target_os = "windows")]
+    restore_adapter_dns(pid).await;
 
     let stdout_abort = stdout_drain.as_ref().map(JoinHandle::abort_handle);
     let stderr_abort = stderr_drain.as_ref().map(JoinHandle::abort_handle);
@@ -346,7 +371,8 @@ impl CoreManager {
         self.core_stopped();
 
         let sidecar_ipc = dirs::sidecar_ipc_path()?;
-        handle::Handle::mihomo().update_socket_path(dirs::path_to_str(&sidecar_ipc)?.to_owned())?;
+        let secret = IClashTemp::controller_secret(Config::runtime_snapshot().await?.config()?);
+        handle::Handle::mihomo().update_endpoint(dirs::path_to_str(&sidecar_ipc)?, secret.as_deref())?;
         #[cfg(target_os = "windows")]
         let config_file = if crate::core::runstate::RUN_STATE.state().is_admin {
             Config::generate_file().await?
@@ -363,7 +389,7 @@ impl CoreManager {
         #[cfg(unix)]
         discard_unwritable_core_cache(&config_dir);
 
-        let mut command = super::core_command(clash_core.as_str())
+        let mut command = super::core_command(clash_core)
             .map_err(|error| anyhow::anyhow!("failed to build sidecar command for core {clash_core:?}: {error:#}"))?;
         command
             .args([
@@ -371,10 +397,11 @@ impl CoreManager {
                 dirs::path_to_str(&config_dir)?,
                 "-f",
                 dirs::path_to_str(&config_file)?,
+                // Mihomo also takes one dash; Clash Rust and Meow only two.
                 if cfg!(windows) {
-                    "-ext-ctl-pipe"
+                    "--ext-ctl-pipe"
                 } else {
-                    "-ext-ctl-unix"
+                    "--ext-ctl-unix"
                 },
                 dirs::path_to_str(&sidecar_ipc)?,
             ])
@@ -393,6 +420,16 @@ impl CoreManager {
                 libc::umask(0o077);
                 Ok(())
             });
+        }
+        #[cfg(windows)]
+        if let Err(error) = adapter_dns_record()
+            .and_then(|record| phoenix_service::adapter_dns::save(&record, command.as_std().get_program().as_ref()))
+        {
+            logging!(
+                warn,
+                Type::Core,
+                "failed to record the DNS servers of the network adapters: {error}"
+            );
         }
         let mut child = command.spawn().map_err(|error| {
             anyhow::anyhow!(

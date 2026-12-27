@@ -1,4 +1,5 @@
 mod clash;
+mod clash_core;
 #[allow(clippy::module_inception)]
 mod config;
 pub(crate) mod dns;
@@ -19,7 +20,7 @@ pub(crate) use self::prfitem::{
     build_profile, build_remote_profile, download_subscription, prepare_remote_refresh, read_profile_item_file,
     subscription_proxy,
 };
-pub use self::{clash::*, encrypt::*, mixed_port::*, profiles::*, verge::*};
+pub use self::{clash::*, clash_core::*, encrypt::*, mixed_port::*, profiles::*, verge::*};
 pub(crate) use phoenix_config_render::mihomo_yaml;
 pub use phoenix_profile::{AdBlock, PrfExtra, PrfItem, PrfOption, PrfSelected};
 

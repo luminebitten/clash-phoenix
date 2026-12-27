@@ -259,15 +259,15 @@ fn uninstall_service() -> Result<()> {
 }
 
 fn install_service() -> Result<()> {
-    use crate::config::IVerge;
+    use crate::config::ClashCore;
 
     let mut cores = Vec::new();
-    for core in IVerge::VALID_CLASH_CORES {
+    for core in ClashCore::ALL {
         let path = dirs::clash_core_path(core)?;
         // A core that was never downloaded has nothing to approve.
-        if *core == IVerge::BUNDLED_CLASH_CORE || path.is_file() {
+        if core.is_bundled() || path.is_file() {
             cores.push(phoenix_service::management::CoreSource {
-                name: format!("{core}{}", std::env::consts::EXE_SUFFIX),
+                name: format!("{}{}", core.id(), std::env::consts::EXE_SUFFIX),
                 path,
             });
         }

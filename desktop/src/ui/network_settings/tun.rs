@@ -106,7 +106,7 @@ pub(super) fn form(window: &mut Window, cx: &mut Context<NetworkSettings>) -> Se
 
 impl Editable for TunDraft {
     fn load(snap: &Snapshot) -> Self {
-        Self::from_mapping(snap.effective("tun"))
+        Self::from_running(snap.effective("tun"), &snap.clash.0)
     }
 
     fn invalid(&self, _: &Self) -> Option<SharedString> {

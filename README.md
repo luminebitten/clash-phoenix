@@ -28,6 +28,12 @@ The theme picker has 22 presets with search and keyboard control, plus custom th
 
 You can paste share links (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) or a Base64 list into an existing profile or a new one. Web subscription URLs still import as subscriptions. A new profile can copy the rules, rule providers, and proxy groups of another profile, and the copied groups use the new profile's nodes. Added nodes survive subscription refreshes, show up under Edit Proxies, and leave local YAML files unchanged, comments included.
 
+## Choosing a core
+
+Mihomo comes with the app. Under Settings > Clash Core you can download [Clash Rust](https://github.com/oxi-proxy/clash-rs) or [Meow](https://github.com/meow-rs/meow-rs) as well, or the alpha build of any of the three, and switch between them. Phoenix checks your profile with the new core first. If that core rejects it or fails to start, the previous one keeps running.
+
+The cores do not support the same things. A profile that Mihomo accepts can contain a node type or option that Clash Rust or Meow refuses or ignores.
+
 ## Ad blocking
 
 ![The Ad Blocking dialog with AdGuard DNS filter and EasyList added to a subscription](docs/ad_blocking.png)

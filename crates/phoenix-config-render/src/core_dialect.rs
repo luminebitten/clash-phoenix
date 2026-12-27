@@ -1,0 +1,335 @@
+//! Settings and profiles are written for Mihomo. Other cores refuse some of them, or read them
+//! differently, so the finished configuration is fitted to the core that will run it.
+
+use crate::{is_set, take_mapping};
+use serde_yaml_ng::{Mapping, Value};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoreDialect {
+    Mihomo,
+    ClashRs,
+    Meow,
+}
+
+/// IPv6 needs links that carry this much, so a device with an IPv6 address cannot go below it.
+const IPV6_MIN_MTU: u64 = 1280;
+/// What Mihomo and Clash Rust give their TUN device when IPv6 is on.
+const TUN_ADDRESS6: &str = "fdfe:dcba:9876::1/126";
+
+/// Keeps what a setting is for where `core` offers another way to it, and leaves the setting out
+/// where it does not.
+pub fn adapt_to_core(config: &mut Mapping, core: CoreDialect) {
+    raise_tun_mtu(config, core);
+    match core {
+        CoreDialect::Mihomo => {}
+        CoreDialect::ClashRs => adapt_to_clash_rs(config),
+        CoreDialect::Meow => adapt_to_meow(config),
+    }
+}
+
+fn flag(map: &Mapping, key: &str, default: bool) -> bool {
+    map.get(key).and_then(Value::as_bool).unwrap_or(default)
+}
+
+/// Below the minimum, Mihomo runs on without the TUN, Clash Rust exits, and Meow refuses the
+/// configuration. The last two do so without IPv6 as well.
+fn raise_tun_mtu(config: &mut Mapping, core: CoreDialect) {
+    if (core != CoreDialect::Mihomo || flag(config, "ipv6", false))
+        && let Some(mtu) = config.get_mut("tun").and_then(|tun| tun.get_mut("mtu"))
+        && mtu.as_u64().is_some_and(|mtu| mtu < IPV6_MIN_MTU)
+    {
+        *mtu = IPV6_MIN_MTU.into();
+    }
+}
+
+fn adapt_to_clash_rs(config: &mut Mapping) {
+    // An address alone means UDP only there, and an empty one is refused. Mihomo answers DNS queries over TCP on it
+    // as well, and takes an empty one for none.
+    if let Some(dns) = config.get_mut("dns").and_then(Value::as_mapping_mut)
+        && let Some(address) = dns.get("listen").and_then(Value::as_str).map(str::to_owned)
+    {
+        if address.is_empty() {
+            dns.remove("listen");
+        } else {
+            let both = Mapping::from_iter([("udp".into(), address.clone().into()), ("tcp".into(), address.into())]);
+            dns.insert("listen".into(), both.into());
+        }
+    }
+    let dns_enabled = config
+        .get("dns")
+        .and_then(Value::as_mapping)
+        .is_some_and(|dns| flag(dns, "enable", false));
+    let Some(tun) = config.get_mut("tun").and_then(Value::as_mapping_mut) else {
+        return;
+    };
+    // An optimization of Mihomo on Linux. Without it the traffic takes the ordinary TUN route.
+    tun.remove("auto-redirect");
+    // These modes point the adapter at a DNS server that only answers while queries are hijacked.
+    if !(dns_enabled && tun.get("dns-hijack").is_some_and(is_set))
+        && matches!(tun.get("dns-mode").and_then(Value::as_str), Some("native" | "hijack"))
+    {
+        tun.insert("dns-mode".into(), "disabled".into());
+    }
+}
+
+fn adapt_to_meow(config: &mut Mapping) {
+    // Unless told otherwise, Meow records which sites and apps used how much traffic for 62 days.
+    // Phoenix has its own history, which stays off until the user starts it.
+    if !config.contains_key("traffic-ledger") {
+        config.insert(
+            "traffic-ledger".into(),
+            Mapping::from_iter([("enable".into(), false.into())]).into(),
+        );
+    }
+
+    if !config.get("tun").is_some_and(Value::is_mapping) {
+        return;
+    }
+    let ipv6 = flag(config, "ipv6", false);
+    let mut tun = take_mapping(config, "tun");
+    let auto_route = flag(&tun, "auto-route", true);
+    // Meow leaves IPv6 traffic outside the TUN until the device has an IPv6 address.
+    if ipv6 && auto_route && !tun.contains_key("inet6-address") {
+        tun.insert("inet6-address".into(), TUN_ADDRESS6.into());
+    }
+    // Meow answers all DNS queries or none. For a list of single servers it would answer none, and
+    // rules for domains would no longer match the traffic of the TUN.
+    if tun.get("dns-hijack").is_some_and(is_set) {
+        tun.insert("dns-hijack".into(), vec![Value::from("any:53")].into());
+    }
+    // On Windows, Meow answers DNS on the loopback address itself while TUN is on, and stops the TUN
+    // when it finds its own listener there.
+    if cfg!(windows)
+        && flag(&tun, "enable", false)
+        && let Some(dns) = config.get_mut("dns").and_then(Value::as_mapping_mut)
+        && dns
+            .get("listen")
+            .and_then(Value::as_str)
+            .is_some_and(|listen| matches!(listen.trim(), "127.0.0.1:53" | "localhost:53" | "[::1]:53"))
+    {
+        dns.remove("listen");
+    }
+    // Only Linux can keep a destination out of the TUN. Elsewhere it enters and leaves directly.
+    let excluded = if auto_route && cfg!(target_os = "linux") {
+        None
+    } else {
+        tun.remove("route-exclude-address")
+    };
+    if flag(&tun, "enable", false)
+        && auto_route
+        && let Some(Value::Sequence(networks)) = excluded
+    {
+        connect_directly(config, &networks);
+    }
+    config.insert("tun".into(), tun.into());
+}
+
+/// Puts a direct rule for each network ahead of the others.
+fn connect_directly(config: &mut Mapping, networks: &[Value]) {
+    let mut rules: Vec<Value> = networks
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|network| {
+            let kind = if network.contains(':') { "IP-CIDR6" } else { "IP-CIDR" };
+            format!("{kind},{},DIRECT,no-resolve", network.trim()).into()
+        })
+        .collect();
+    match config.get_mut("rules") {
+        Some(Value::Sequence(existing)) => {
+            rules.append(existing);
+            *existing = rules;
+        }
+        None | Some(Value::Null) => {
+            config.insert("rules".into(), rules.into());
+        }
+        // The core rejects any other shape; replacing it would hide that.
+        Some(_) => {}
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "tests assert by panicking")]
+mod tests {
+    use super::{CoreDialect, Mapping, Value, adapt_to_core};
+
+    fn adapted(yaml: &str, core: CoreDialect) -> Mapping {
+        let mut config = mapping(yaml);
+        adapt_to_core(&mut config, core);
+        config
+    }
+
+    fn mapping(yaml: &str) -> Mapping {
+        serde_yaml_ng::from_str(yaml).expect("test config should be valid")
+    }
+
+    #[test]
+    fn mihomo_reads_the_configuration_as_it_was_written() {
+        let config = "{ipv6: true, tun: {enable: true, mtu: 1280, auto-redirect: true, dns-mode: hijack, \
+                      dns-hijack: [], route-exclude-address: [192.168.0.0/16]}}";
+        assert_eq!(adapted(config, CoreDialect::Mihomo), mapping(config));
+    }
+
+    #[test]
+    fn a_tun_that_carries_ipv6_is_never_too_narrow_for_it() {
+        for (core, ipv6, mtu) in [
+            (CoreDialect::Mihomo, true, 1280),
+            (CoreDialect::ClashRs, true, 1280),
+            (CoreDialect::Meow, true, 1280),
+            (CoreDialect::Mihomo, false, 576),
+            (CoreDialect::ClashRs, false, 1280),
+            (CoreDialect::Meow, false, 1280),
+        ] {
+            let config = adapted(&format!("{{ipv6: {ipv6}, tun: {{enable: true, mtu: 576}}}}"), core);
+            assert_eq!(config["tun"]["mtu"], mtu, "{core:?} with IPv6 {ipv6}");
+        }
+        let without_tun = "{ipv6: true, mode: rule}";
+        assert_eq!(adapted(without_tun, CoreDialect::Mihomo), mapping(without_tun));
+    }
+
+    #[test]
+    fn meow_gets_a_tun_it_starts_and_that_carries_ipv6() {
+        let config = adapted(
+            "{ipv6: true, tun: {enable: true, stack: mips, mtu: 576}, rules: ['MATCH,Proxy']}",
+            CoreDialect::Meow,
+        );
+        assert_eq!(
+            config["tun"],
+            Value::from(mapping(
+                "{enable: true, stack: mips, mtu: 1280, inet6-address: 'fdfe:dcba:9876::1/126'}"
+            ))
+        );
+
+        // Without IPv6 or automatic routes there is nothing to carry.
+        for unchanged in [
+            "{tun: {enable: true, mtu: 1500}}",
+            "{ipv6: true, tun: {enable: true, auto-route: false}}",
+            "{ipv6: true, tun: {enable: true, inet6-address: 'fd00::1/126'}}",
+        ] {
+            assert_eq!(
+                adapted(unchanged, CoreDialect::Meow)["tun"],
+                mapping(unchanged)["tun"],
+                "{unchanged}"
+            );
+        }
+    }
+
+    #[test]
+    fn networks_kept_out_of_the_tun_still_connect_directly_on_meow() {
+        let config =
+            "{tun: {enable: true, route-exclude-address: [192.168.0.0/16, 'fd00::/8']}, rules: ['MATCH,Proxy']}";
+        let adapted_config = adapted(config, CoreDialect::Meow);
+        if cfg!(target_os = "linux") {
+            assert_eq!(adapted_config["rules"], mapping(config)["rules"]);
+            assert_eq!(adapted_config["tun"], mapping(config)["tun"]);
+        } else {
+            assert_eq!(
+                adapted_config["rules"],
+                mapping(
+                    "r: ['IP-CIDR,192.168.0.0/16,DIRECT,no-resolve', 'IP-CIDR6,fd00::/8,DIRECT,no-resolve', \
+                     'MATCH,Proxy']"
+                )["r"]
+            );
+            assert_eq!(adapted_config["tun"], Value::from(mapping("{enable: true}")));
+        }
+
+        // Meow refuses exclusions without automatic routes, also while TUN is off.
+        for config in [
+            "{tun: {enable: true, auto-route: false, route-exclude-address: [10.0.0.0/8]}, rules: ['MATCH,Proxy']}",
+            "{tun: {enable: false, auto-route: false, route-exclude-address: [10.0.0.0/8]}, rules: ['MATCH,Proxy']}",
+        ] {
+            let adapted_config = adapted(config, CoreDialect::Meow);
+            assert_eq!(adapted_config["rules"], mapping(config)["rules"]);
+            assert!(
+                !adapted_config["tun"]
+                    .as_mapping()
+                    .expect("tun")
+                    .contains_key("route-exclude-address")
+            );
+        }
+    }
+
+    #[test]
+    fn meow_hijacks_dns_when_any_server_is_listed() {
+        for (listed, expected) in [
+            ("['8.8.8.8:53']", "['any:53']"),
+            ("['any:53', 'tcp://any:53']", "['any:53']"),
+            ("[]", "[]"),
+        ] {
+            let config = adapted(
+                &format!("{{tun: {{enable: true, dns-hijack: {listed}}}}}"),
+                CoreDialect::Meow,
+            );
+            assert_eq!(
+                config["tun"]["dns-hijack"],
+                mapping(&format!("l: {expected}"))["l"],
+                "{listed}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn meow_does_not_compete_with_itself_for_the_loopback_dns_port() {
+        for (listen, enable, kept) in [
+            ("127.0.0.1:53", true, false),
+            ("127.0.0.1:53", false, true),
+            (":53", true, true),
+            ("127.0.0.1:1053", true, true),
+        ] {
+            let config = adapted(
+                &format!("{{dns: {{listen: '{listen}'}}, tun: {{enable: {enable}}}}}"),
+                CoreDialect::Meow,
+            );
+            let dns = config["dns"].as_mapping().expect("dns");
+            assert_eq!(dns.contains_key("listen"), kept, "{listen} with TUN {enable}");
+        }
+    }
+
+    #[test]
+    fn only_meow_is_told_not_to_record_traffic_and_a_profile_can_still_ask_for_it() {
+        let off = mapping("{mode: rule, traffic-ledger: {enable: false}}");
+        assert_eq!(adapted("mode: rule", CoreDialect::Meow), off);
+        let on = "traffic-ledger: {enable: true}";
+        assert_eq!(adapted(on, CoreDialect::Meow), mapping(on));
+        assert_eq!(adapted("mode: rule", CoreDialect::ClashRs), mapping("mode: rule"));
+    }
+
+    #[test]
+    fn clash_rust_answers_dns_over_tcp_too() {
+        let config = adapted("dns: {enable: true, listen: ':53'}", CoreDialect::ClashRs);
+        assert_eq!(
+            config["dns"]["listen"],
+            Value::from(mapping("{udp: ':53', tcp: ':53'}"))
+        );
+        assert_eq!(
+            adapted("dns: {enable: true, listen: ''}", CoreDialect::ClashRs),
+            mapping("dns: {enable: true}")
+        );
+        for unchanged in ["dns: {enable: true}", "dns: {listen: {udp: ':53'}}", "mode: rule"] {
+            assert_eq!(adapted(unchanged, CoreDialect::ClashRs), mapping(unchanged));
+        }
+    }
+
+    #[test]
+    fn clash_rust_gets_no_tun_mode_it_refuses() {
+        for (tun, expected) in [
+            ("{enable: true, auto-redirect: true}", "{enable: true}"),
+            (
+                "{enable: true, dns-mode: hijack, dns-hijack: []}",
+                "{enable: true, dns-mode: disabled, dns-hijack: []}",
+            ),
+            (
+                "{enable: true, dns-mode: native, dns-hijack: ['any:53']}",
+                "{enable: true, dns-mode: native, dns-hijack: ['any:53']}",
+            ),
+        ] {
+            let config = adapted(&format!("{{dns: {{enable: true}}, tun: {tun}}}"), CoreDialect::ClashRs);
+            assert_eq!(config["tun"], Value::from(mapping(expected)), "{tun}");
+        }
+        let without_dns = "{dns: {enable: false}, tun: {enable: true, dns-mode: native, dns-hijack: ['any:53']}}";
+        assert_eq!(
+            adapted(without_dns, CoreDialect::ClashRs)["tun"]["dns-mode"],
+            "disabled"
+        );
+    }
+}

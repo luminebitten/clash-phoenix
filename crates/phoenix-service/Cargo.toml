@@ -66,6 +66,7 @@ standalone = [
     "dep:nix",
     "dep:url",
     "dep:sysproxy",
+    "dep:windows-registry",
 ]
 client = [
     "kode-bridge/client",
@@ -76,6 +77,7 @@ client = [
     "serde_json",
     "response",
     "dep:platform_lib",
+    "dep:windows-registry",
 ]
 response = []
 test = [
@@ -122,8 +124,10 @@ nix = { version = "0.32", features = ["user"], optional = true }
 [target.'cfg(windows)'.dependencies]
 platform_lib = { package = "windows-service", version = "0.8", optional = true }
 # ServicePaths resolves ProgramData even with default features.
+windows-registry = { version = "0.6.1", optional = true }
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
@@ -132,6 +136,7 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_System_Memory",
     "Win32_System_IO",
     "Win32_System_Ioctl",
+    "Win32_System_LibraryLoader",
     "Win32_System_SystemServices",
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",

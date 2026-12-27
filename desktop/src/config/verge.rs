@@ -1,4 +1,4 @@
-use crate::config::Config;
+use crate::config::{ClashCore, Config};
 use crate::{
     config::{DEFAULT_PAC, deserialize_encrypted, patch_opt_field, serialize_encrypted},
     constants::network,
@@ -368,10 +368,6 @@ fn current_core_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Optio
 }
 
 impl IVerge {
-    pub const VALID_CLASH_CORES: &'static [&'static str] = &["phoenix-mihomo", "phoenix-mihomo-alpha"];
-    /// The only core shipped with the app; the others are downloaded on demand.
-    pub const BUNDLED_CLASH_CORE: &'static str = "phoenix-mihomo";
-
     pub async fn validate_and_fix_config() -> Result<()> {
         let config_path = dirs::verge_path()?;
         let mut config = match help::read_yaml::<Self>(&config_path).await {
@@ -381,22 +377,19 @@ impl IVerge {
 
         let mut needs_fix = false;
 
-        for core in Self::VALID_CLASH_CORES
-            .iter()
-            .filter(|core| **core != Self::BUNDLED_CLASH_CORE)
-        {
-            if let Err(error) = dirs::rename_downloaded_core(core) {
-                logging!(
-                    warn,
-                    Type::Config,
-                    "could not keep the downloaded core {core}: {error:#}"
-                );
-            }
+        // The only core earlier versions could download.
+        if let Err(error) = dirs::rename_downloaded_core(ClashCore::MihomoAlpha) {
+            logging!(
+                warn,
+                Type::Config,
+                "could not keep the downloaded core {}: {error:#}",
+                ClashCore::MihomoAlpha.id()
+            );
         }
 
         if let Some(ref core) = config.clash_core {
-            let core_str = core.trim();
-            if core_str.is_empty() || !Self::VALID_CLASH_CORES.contains(&core_str) {
+            let known = ClashCore::from_id(core);
+            if known.is_none() {
                 logging!(
                     warn,
                     Type::Config,
@@ -405,17 +398,18 @@ impl IVerge {
                 );
                 config.clash_core = Some("phoenix-mihomo".into());
                 needs_fix = true;
-            } else if core_str != Self::BUNDLED_CLASH_CORE
-                && !dirs::clash_core_path(core_str).is_ok_and(|path| path.is_file())
-                && dirs::adopt_legacy_core(core_str).is_err()
+            } else if let Some(known) = known
+                && !known.is_bundled()
+                && !dirs::clash_core_path(known).is_ok_and(|path| path.is_file())
+                && dirs::adopt_legacy_core(known).is_err()
             {
                 logging!(
                     warn,
                     Type::Config,
                     "clash core {core} is not installed, falling back to {}",
-                    Self::BUNDLED_CLASH_CORE
+                    ClashCore::BUNDLED.id()
                 );
-                config.clash_core = Some(Self::BUNDLED_CLASH_CORE.into());
+                config.clash_core = Some(ClashCore::BUNDLED.id().into());
                 needs_fix = true;
                 PENDING_CORE_FALLBACK_NOTICE.store(true, Ordering::Relaxed);
             }
@@ -455,8 +449,11 @@ impl IVerge {
         config_draft.apply();
     }
 
-    pub fn get_valid_clash_core(&self) -> String {
-        self.clash_core.clone().unwrap_or_else(|| "phoenix-mihomo".into())
+    pub fn get_valid_clash_core(&self) -> ClashCore {
+        self.clash_core
+            .as_deref()
+            .and_then(ClashCore::from_id)
+            .unwrap_or(ClashCore::BUNDLED)
     }
 
     pub async fn new() -> Self {

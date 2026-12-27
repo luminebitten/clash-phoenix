@@ -8,6 +8,7 @@ use std::{
         LazyLock,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use phoenix_logging::{Type, logging};
@@ -15,7 +16,7 @@ use phoenix_task::scheduled_task::{self, CoalescingJob};
 
 use crate::{
     config::{Config, IVerge},
-    core::{handle::Handle, manager::RunningMode, runstate::RUN_STATE},
+    core::{CoreManager, handle::Handle, manager::RunningMode, runstate::RUN_STATE},
     process::AsyncHandler,
 };
 
@@ -27,6 +28,46 @@ static TUN_RECONCILE: LazyLock<CoalescingJob> = LazyLock::new(|| {
         logging!(error, Type::Core, "TUN reconciliation panicked");
     }))
 });
+
+const TUN_START_CHECK_INTERVAL: Duration = Duration::from_secs(3);
+/// The first start on a Windows computer also installs the network driver.
+const TUN_START_CHECKS: u32 = 10;
+
+static TUN_START_WATCH: LazyLock<CoalescingJob> = LazyLock::new(|| {
+    AsyncHandler::start_driver(scheduled_task::coalescing(report_missing_tun, || {
+        logging!(error, Type::Core, "watching the TUN start panicked");
+    }))
+});
+
+/// Call once a core runs on a new configuration.
+pub(crate) fn watch_tun_start() {
+    TUN_START_WATCH.request();
+}
+
+/// A core that cannot start TUN runs on without it, and the traffic of other apps then takes the
+/// ordinary route while the switch still says that TUN is on.
+async fn report_missing_tun() {
+    let manager = CoreManager::global();
+    let Some(watched) = manager.current_core_readiness_generation() else {
+        return;
+    };
+    for _ in 0..TUN_START_CHECKS {
+        tokio::time::sleep(TUN_START_CHECK_INTERVAL).await;
+        let wanted = Config::verge().await.data_arc().enable_tun_mode.unwrap_or(false);
+        // Another start or a change of the switch requests a watch of its own.
+        if !wanted || !RUN_STATE.state().tun_capable() || manager.current_core_readiness_generation() != Some(watched) {
+            return;
+        }
+        if let Ok(config) = Handle::mihomo().get_base_config().await
+            && config.tun.is_none_or(|tun| tun.enable)
+        {
+            return;
+        }
+    }
+    let core = Config::verge().await.data_arc().get_valid_clash_core().display_name();
+    logging!(error, Type::Core, "{core} runs without the TUN it was asked to start");
+    Handle::notice(NoticeStatus::TunNotStarted, core);
+}
 
 pub(crate) fn request_tun_reconciliation() {
     // The internal disable can publish Run State as part of its own effects.

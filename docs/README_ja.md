@@ -28,6 +28,12 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 
 共有リンク（`ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`、`hysteria2`、`tuic`、`wireguard`、`http`、`socks`）や Base64 リストを、既存のプロファイルにも新規プロファイルにも貼り付けられる。サブスクリプション URL はこれまでどおりサブスクリプションとしてインポートされる。新規プロファイルでは別のプロファイルからルール、ルールプロバイダー、プロキシグループをコピーでき、コピーしたグループは新しいプロファイルのノードを使う。追加したノードはサブスクリプションの更新後も残り、「ノードを編集」に表示され、ローカルの YAML ファイルはコメントも含めて変更しない。
 
+## コアの選択
+
+Mihomo はアプリに同梱されています。「設定」>「Clashコア」から [Clash Rust](https://github.com/oxi-proxy/clash-rs) や [Meow](https://github.com/meow-rs/meow-rs)、さらに 3 つそれぞれのアルファ版をダウンロードして切り替えられます。Phoenix はまず新しいコアでプロファイルを検証します。コアがプロファイルを拒否した場合や起動に失敗した場合は、それまでのコアが動き続けます。
+
+対応する機能はコアごとに異なります。Mihomo で使えるプロファイルでも、Clash Rust や Meow が拒否または無視するノードの種類やオプションを含むことがあります。
+
 ## 広告ブロック
 
 ![サブスクリプションに AdGuard DNS filter と EasyList を追加した「広告ブロック」ダイアログ](ja/ad_blocking.png)

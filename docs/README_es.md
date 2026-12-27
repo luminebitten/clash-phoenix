@@ -28,6 +28,12 @@ El selector de temas tiene 22 temas predefinidos con búsqueda y control por tec
 
 Puedes pegar enlaces compartidos (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) o una lista en Base64 en un perfil existente o en uno nuevo. Las URL de suscripción web se siguen importando como suscripciones. Un perfil nuevo puede copiar las reglas, los proveedores de reglas y los grupos de proxy de otro perfil, y los grupos copiados usan los nodos del perfil nuevo. Los nodos añadidos sobreviven a las actualizaciones de la suscripción, aparecen en Editar nodos y dejan intactos los archivos YAML locales, comentarios incluidos.
 
+## Elegir un núcleo
+
+Mihomo viene incluido en la aplicación. En Ajustes > Núcleo de Clash también puedes descargar [Clash Rust](https://github.com/oxi-proxy/clash-rs) o [Meow](https://github.com/meow-rs/meow-rs), o la versión alfa de cualquiera de los tres, y cambiar entre ellos. Phoenix comprueba antes tu perfil con el núcleo nuevo. Si ese núcleo lo rechaza o no arranca, sigue funcionando el anterior.
+
+Los núcleos no admiten las mismas funciones. Un perfil que Mihomo acepta puede contener un tipo de nodo o una opción que Clash Rust o Meow rechacen o ignoren.
+
 ## Bloqueo de anuncios
 
 ![El cuadro de diálogo Bloqueo de anuncios con AdGuard DNS filter y EasyList añadidas a una suscripción](es/ad_blocking.png)

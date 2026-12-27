@@ -28,6 +28,12 @@ v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri �
 
 공유 링크(`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`)나 Base64 목록을 기존 프로필이나 새 프로필에 붙여넣을 수 있어요. 웹 구독 URL은 그대로 구독으로 가져와요. 새 프로필에서는 다른 프로필의 규칙, 규칙 공급자, 프록시 그룹을 복사할 수 있고, 복사된 그룹은 새 프로필의 노드를 써요. 추가한 노드는 구독을 갱신해도 그대로 남고, 프록시 편집에서 볼 수 있으며, 로컬 YAML 파일은 주석까지 포함해 건드리지 않아요.
 
+## 코어 선택
+
+Mihomo는 앱에 포함되어 있습니다. 설정 > Clash 코어에서 [Clash Rust](https://github.com/oxi-proxy/clash-rs)나 [Meow](https://github.com/meow-rs/meow-rs), 그리고 세 코어 각각의 알파 버전을 내려받아 전환할 수 있습니다. Phoenix는 먼저 새 코어로 프로필을 검사합니다. 코어가 프로필을 거부하거나 시작하지 못하면 이전 코어가 계속 실행됩니다.
+
+코어마다 지원하는 기능이 다릅니다. Mihomo가 받아들이는 프로필에도 Clash Rust나 Meow가 거부하거나 무시하는 노드 유형이나 옵션이 있을 수 있습니다.
+
 ## 광고 차단
 
 ![구독에 AdGuard DNS filter와 EasyList를 추가한 광고 차단 대화상자](ko/ad_blocking.png)

@@ -8,7 +8,7 @@ pub fn open_app_dir() -> Result<()> {
 pub async fn open_core_dir() -> Result<()> {
     // A downloaded core lives in its own data directory, not beside the app.
     let core = Config::verge().await.latest_arc().get_valid_clash_core();
-    let core = dirs::clash_core_path(&core)?;
+    let core = dirs::clash_core_path(core)?;
     Ok(open::that(core.parent().context("failed to get core dir")?)?)
 }
 
