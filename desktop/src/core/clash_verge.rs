@@ -37,15 +37,20 @@ pub(crate) fn warn_about_shared_port() {
         }
         *last = Some(Instant::now());
     }
+    check_shared_port();
+}
+
+/// A saved port needs a fresh check even when the window just gained focus.
+pub(crate) fn check_shared_port() {
     AsyncHandler::spawn(|| async {
-        let port = Config::clash().await.latest_arc().get_mixed_port();
+        let port = Config::clash().await.data_arc().get_mixed_port();
         let shared = AsyncHandler::spawn_blocking(move || Ok(configured_port() == Some(port) && is_running()?))
             .await
             .map_err(anyhow::Error::from)
             .flatten();
         match shared {
-            Ok(true) => {}
-            Ok(false) => return,
+            Ok(true) if Config::clash().await.data_arc().get_mixed_port() == port => {}
+            Ok(_) => return,
             Err(error) => {
                 logging!(
                     warn,
