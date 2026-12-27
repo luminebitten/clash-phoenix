@@ -2,7 +2,7 @@
 //! differently, so the finished configuration is fitted to the core that will run it.
 
 use crate::{BUILTIN_POLICIES, is_set, seq::proxy_name, take_mapping};
-use fancy_regex::Regex;
+use fancy_regex::{Regex, RegexBuilder};
 use serde_yaml_ng::{Mapping, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -21,6 +21,8 @@ const TUN_ADDRESS6: &str = "fdfe:dcba:9876::1/126";
 /// What Mihomo tests the members of a group with unless the group says otherwise.
 const TEST_URL: &str = "https://www.gstatic.com/generate_204";
 const TEST_INTERVAL: u64 = 300;
+/// A subscription can bring a pattern that takes very long. Usual ones need up to 1000 steps for a name of 200 characters.
+const MATCH_STEPS: usize = 10_000;
 
 /// Keeps what a setting is for where `core` offers another way to it, and leaves the setting out
 /// where it does not.
@@ -81,7 +83,7 @@ fn patterns(group: &Mapping, key: &str) -> Vec<Regex> {
         .filter(|patterns| !patterns.is_empty())
         .into_iter()
         .flat_map(|patterns| patterns.split('`'))
-        .filter_map(|pattern| Regex::new(pattern).ok())
+        .filter_map(|pattern| RegexBuilder::new(pattern).backtrack_limit(MATCH_STEPS).build().ok())
         .collect()
 }
 
