@@ -8,6 +8,8 @@ use tristr::alias::String;
 #[derive(Default, Clone)]
 pub struct IRuntime {
     pub config: Option<Mapping>,
+    /// The TUN section before it was fitted to the core. Its editor must not take over what only suits one core.
+    pub(crate) written_tun: Option<serde_yaml_ng::Value>,
     pub(crate) dns_override: Option<super::dns::DnsOverrideState>,
     // Keys seen in the profile pipeline, including merge and script output.
     pub exists_keys: HashSet<String>,

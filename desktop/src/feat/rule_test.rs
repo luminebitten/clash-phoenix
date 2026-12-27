@@ -2,7 +2,7 @@ use super::mixed_listener;
 use crate::core::handle::Handle;
 use anyhow::{Context as _, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use phoenix_mihomo::models::{ClashMode, Log, Network};
+use phoenix_mihomo::models::{ClashMode, Connection, Log, Network};
 use std::{
     net::{IpAddr, SocketAddr},
     time::Duration,
@@ -122,9 +122,8 @@ fn parse_log(line: &str, source: SocketAddr, mode: &ClashMode, known: &impl Fn(&
     })
 }
 
-// In Global mode the log only names GLOBAL. The still-open connection
-// records the node actually used, even through nested selectors.
-async fn global_node(source: SocketAddr) -> Option<String> {
+/// The connection the core opened for the probe, as long as it is still open.
+async fn probe_connection(source: SocketAddr) -> Option<Connection> {
     let reply = timeout(Duration::from_millis(500), Handle::mihomo().get_connections())
         .await
         .ok()?
@@ -134,10 +133,32 @@ async fn global_node(source: SocketAddr) -> Option<String> {
     reply
         .connections?
         .into_iter()
-        .find(|c| c.metadata.network == Network::TCP && c.metadata.source_port == port && c.metadata.source_ip == ip)?
-        .chains
-        .into_iter()
-        .next()
+        .find(|c| c.metadata.network == Network::TCP && c.metadata.source_port == port && c.metadata.source_ip == ip)
+}
+
+// In Global mode the log only names GLOBAL. The still-open connection
+// records the node actually used, even through nested selectors.
+async fn global_node(source: SocketAddr) -> Option<String> {
+    probe_connection(source).await?.chains.into_iter().next()
+}
+
+/// Clash Rust and Meow word their logs differently, but describe an open connection like Mihomo does.
+async fn answer_from_connection(source: SocketAddr, mode: &ClashMode) -> Option<Answer> {
+    let connection = probe_connection(source).await?;
+    let group = connection.chains.last()?.clone();
+    let (decision, policy) = match (mode, connection.rule.as_str()) {
+        (ClashMode::Rule, "") => (Decision::NoMatch, group),
+        (ClashMode::Rule, rule) => (matched(rule, &connection.rule_payload), group),
+        // The answer names the mode here, as the log of Mihomo does.
+        (ClashMode::Direct, _) => (Decision::Bypass, "DIRECT".to_owned()),
+        _ => (Decision::Bypass, "GLOBAL".to_owned()),
+    };
+    Some(Answer {
+        decision,
+        policy,
+        node: connection.chains.into_iter().next(),
+        failed: false,
+    })
 }
 
 pub(crate) async fn test(
@@ -165,8 +186,18 @@ pub(crate) async fn test(
             "Proxy CONNECT failed (HTTP {})",
             String::from_utf8_lossy(&status[9..])
         );
+        let mut fallback = std::pin::pin!(tokio::time::sleep(Duration::from_secs(1)));
         loop {
-            let log = logs.recv().await.context("The core log stream closed")?;
+            let log = tokio::select! {
+                log = logs.recv() => log.context("The core log stream closed")?,
+                () = &mut fallback => {
+                    if let Some(answer) = answer_from_connection(source, &listener.mode).await {
+                        return Ok(answer);
+                    }
+                    fallback.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(1));
+                    continue;
+                }
+            };
             if let Some(mut answer) = parse_log(&log.payload, source, &listener.mode, &known) {
                 if !answer.failed && answer.node.is_none() && answer.policy == "GLOBAL" {
                     answer.node = global_node(source).await;

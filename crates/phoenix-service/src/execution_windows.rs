@@ -38,20 +38,23 @@ pub(super) fn require_stopped_service() -> Result<()> {
     }
 }
 
-pub(super) fn require_no_core_process() -> Result<()> {
-    #[cfg(not(feature = "test"))]
-    const CORE_NAMES: &[&str] = &["phoenix-mihomo.exe", "phoenix-mihomo-alpha.exe"];
-    #[cfg(feature = "test")]
-    const CORE_NAMES: &[&str] = &["mock_binary.exe", "crash_binary.exe"];
+pub(crate) struct WindowsProcess {
+    pub(crate) id: u32,
+    pub(crate) parent: u32,
+    pub(crate) name: String,
+}
+
+pub(crate) fn windows_processes() -> Result<Vec<WindowsProcess>> {
     let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if raw == INVALID_HANDLE_VALUE {
-        return Err(std::io::Error::last_os_error()).context("cannot inspect existing core processes");
+        return Err(std::io::Error::last_os_error()).context("cannot inspect existing processes");
     }
     let snapshot = unsafe { OwnedHandle::from_raw_handle(raw) };
     let mut entry = PROCESSENTRY32W {
         dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
         ..unsafe { std::mem::zeroed() }
     };
+    let mut processes = Vec::new();
     let mut found = unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) };
     while found != 0 {
         let length = entry
@@ -59,19 +62,36 @@ pub(super) fn require_no_core_process() -> Result<()> {
             .iter()
             .position(|value| *value == 0)
             .unwrap_or(entry.szExeFile.len());
-        let name = String::from_utf16_lossy(&entry.szExeFile[..length]);
-        // SCM can be stopped while a core from an earlier service process remains alive.
-        if CORE_NAMES.iter().any(|core| name.eq_ignore_ascii_case(core)) {
-            bail!(
-                "process {name} (PID {}) is still running; refusing a second core",
-                entry.th32ProcessID
-            );
-        }
+        processes.push(WindowsProcess {
+            id: entry.th32ProcessID,
+            parent: entry.th32ParentProcessID,
+            name: String::from_utf16_lossy(&entry.szExeFile[..length]),
+        });
         found = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) };
     }
     let error = std::io::Error::last_os_error();
     if error.raw_os_error() != Some(ERROR_NO_MORE_FILES as i32) {
-        return Err(error).context("core process enumeration did not complete");
+        return Err(error).context("process enumeration did not complete");
+    }
+    Ok(processes)
+}
+
+pub(super) fn require_no_core_process() -> Result<()> {
+    #[cfg(not(feature = "test"))]
+    let is_core = |name: &str| crate::is_core_file_name(&name.to_ascii_lowercase());
+    #[cfg(feature = "test")]
+    let is_core = |name: &str| {
+        ["mock_binary.exe", "crash_binary.exe"]
+            .iter()
+            .any(|core| name.eq_ignore_ascii_case(core))
+    };
+    // SCM can be stopped while a core from an earlier service process remains alive.
+    if let Some(core) = windows_processes()?.into_iter().find(|process| is_core(&process.name)) {
+        bail!(
+            "process {} (PID {}) is still running; refusing a second core",
+            core.name,
+            core.id
+        );
     }
     Ok(())
 }

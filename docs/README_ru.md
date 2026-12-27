@@ -14,7 +14,7 @@
   <img src="ru/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Clash Phoenix — нативный десктопный клиент для Mihomo, написанный на Rust и GPUI. Это отдельный проект, но он по-прежнему читает те же форматы конфигов и профилей, что и Clash Verge, так что можно просто перенести свои профили.
+Clash Phoenix — нативный десктопный клиент для Mihomo, Clash Rust и Meow, написанный на Rust и GPUI. Это отдельный проект, но он по-прежнему читает те же форматы конфигов и профилей, что и Clash Verge, так что можно просто перенести свои профили.
 
 Замеры на v2.6.1 на одном ПК с Windows 11 (RTX 4070 SUPER) в сравнении со сборкой Clash Verge Rev на Tauri: Главная готова к работе за 220 ms против 577 ms и ест около 81 MiB памяти против 263 MiB. Список из 100k правил отрисовывается за 345 ms против 1,015 ms. Это замеры только на одной машине; методика описана в [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md).
 
@@ -27,6 +27,14 @@ Clash Phoenix — нативный десктопный клиент для Miho
 ![Окно «Добавить узлы», создающее новый профиль из вставленных ссылок с правилами, скопированными из другого профиля](ru/add_nodes.png)
 
 Можно вставлять ссылки на узлы (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) или список в Base64 в существующий или новый профиль. Веб-ссылки на подписки по-прежнему импортируются как подписки. Для нового профиля можно скопировать правила, провайдеров правил и группы прокси из другого профиля — в скопированных группах будут узлы нового профиля. Добавленные узлы сохраняются при обновлении подписки, видны в разделе «Редактировать прокси» и не трогают локальные YAML-файлы, включая комментарии.
+
+## Выбор ядра
+
+![Окно «Ядро Clash»: запущен Mihomo, скачаны Clash Rust и Meow](ru/cores.png)
+
+Mihomo входит в состав приложения. В разделе «Настройки» > «Ядро Clash» можно также скачать [Clash Rust](https://github.com/oxi-proxy/clash-rs) или [Meow](https://github.com/meow-rs/meow-rs), а также альфа-версию любого из трёх ядер, и переключаться между ними. Сначала Phoenix проверяет профиль новым ядром. Если оно отклонит профиль или не запустится, продолжит работать прежнее.
+
+Возможности ядер различаются. Профиль, который принимает Mihomo, может содержать тип узла или параметр, который Clash Rust или Meow отклонит или проигнорирует.
 
 ## Блокировка рекламы
 
@@ -79,6 +87,6 @@ cargo xtask package
 
 ## Благодарности
 
-Начат на основе [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) от коммита [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Используются [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) и [Maple Mono](https://github.com/subframe7536/maple-font). Встроенные темы используют палитру [Rosé Pine](https://rosepinetheme.com/en/palette/) и другие. Все источники с полными лицензиями и указанием авторов перечислены в [docs/NOTICE.md](NOTICE.md).
+Начат на основе [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) от коммита [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Используются [Mihomo](https://github.com/MetaCubeX/mihomo), [Clash Rust](https://github.com/oxi-proxy/clash-rs), [Meow](https://github.com/meow-rs/meow-rs), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) и [Maple Mono](https://github.com/subframe7536/maple-font). Встроенные темы используют палитру [Rosé Pine](https://rosepinetheme.com/en/palette/) и другие. Все источники с полными лицензиями и указанием авторов перечислены в [docs/NOTICE.md](NOTICE.md).
 
 [Конфиденциальность](../PRIVACY.md) · [Участие в разработке](../CONTRIBUTING.md) · [Изменения](../Changelog.md) · [GPL-3.0](../LICENSE)

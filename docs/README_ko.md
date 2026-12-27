@@ -14,7 +14,7 @@
   <img src="ko/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Clash Phoenix는 Rust와 GPUI로 만든 Mihomo용 네이티브 데스크톱 클라이언트예요. 별도의 독립 프로젝트지만 설정과 프로필 형식은 Clash Verge와 같은 걸 읽어서, 쓰던 프로필을 그대로 옮겨올 수 있어요.
+Clash Phoenix는 Rust와 GPUI로 만든 Mihomo, Clash Rust, Meow용 네이티브 데스크톱 클라이언트예요. 별도의 독립 프로젝트지만 설정과 프로필 형식은 Clash Verge와 같은 걸 읽어서, 쓰던 프로필을 그대로 옮겨올 수 있어요.
 
 v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri 빌드와 비교해 보니, 홈 화면을 쓸 수 있게 되기까지 220 ms vs 577 ms, 메모리 사용량은 대략 81 MiB vs 263 MiB였어요. 10만 개 규칙 목록이 화면에 뜨는 시간은 345 ms vs 1,015 ms예요. PC 한 대에서 잰 결과일 뿐이고, 측정 방법은 [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md)에 적어 뒀어요.
 
@@ -27,6 +27,14 @@ v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri �
 ![노드 추가 대화상자에서 붙여넣은 링크로 새 프로필을 만들고 다른 프로필의 규칙을 복사하는 화면](ko/add_nodes.png)
 
 공유 링크(`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`)나 Base64 목록을 기존 프로필이나 새 프로필에 붙여넣을 수 있어요. 웹 구독 URL은 그대로 구독으로 가져와요. 새 프로필에서는 다른 프로필의 규칙, 규칙 공급자, 프록시 그룹을 복사할 수 있고, 복사된 그룹은 새 프로필의 노드를 써요. 추가한 노드는 구독을 갱신해도 그대로 남고, 프록시 편집에서 볼 수 있으며, 로컬 YAML 파일은 주석까지 포함해 건드리지 않아요.
+
+## 코어 선택
+
+![Mihomo가 실행 중이고 Clash Rust와 Meow를 내려받은 Clash 코어 대화상자](ko/cores.png)
+
+Mihomo는 앱에 들어 있어요. 설정 > Clash 코어에서 [Clash Rust](https://github.com/oxi-proxy/clash-rs)나 [Meow](https://github.com/meow-rs/meow-rs), 그리고 세 코어 각각의 알파 버전을 내려받아 전환할 수 있어요. Phoenix는 먼저 새 코어로 프로필을 검사해요. 코어가 프로필을 거부하거나 시작하지 못하면 이전 코어가 계속 실행돼요.
+
+코어마다 지원하는 기능이 달라요. Mihomo가 받아들이는 프로필에도 Clash Rust나 Meow가 거부하거나 무시하는 노드 유형이나 옵션이 있을 수 있어요.
 
 ## 광고 차단
 
@@ -79,6 +87,6 @@ cargo xtask package
 
 ## 크레딧
 
-[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)의 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)에서 출발했어요. [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Maple Mono](https://github.com/subframe7536/maple-font)를 사용해요. 기본 테마는 [Rosé Pine](https://rosepinetheme.com/en/palette/) 등의 팔레트를 써요. 모든 출처와 전체 라이선스 및 저작권 표시는 [docs/NOTICE.md](NOTICE.md)에 있어요.
+[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)의 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)에서 출발했어요. [Mihomo](https://github.com/MetaCubeX/mihomo), [Clash Rust](https://github.com/oxi-proxy/clash-rs), [Meow](https://github.com/meow-rs/meow-rs), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Maple Mono](https://github.com/subframe7536/maple-font)를 사용해요. 기본 테마는 [Rosé Pine](https://rosepinetheme.com/en/palette/) 등의 팔레트를 써요. 모든 출처와 전체 라이선스 및 저작권 표시는 [docs/NOTICE.md](NOTICE.md)에 있어요.
 
 [개인정보 처리방침](../PRIVACY.md) · [기여하기](../CONTRIBUTING.md) · [변경 이력](../Changelog.md) · [GPL-3.0](../LICENSE)

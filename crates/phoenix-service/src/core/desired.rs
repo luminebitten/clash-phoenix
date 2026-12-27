@@ -546,7 +546,15 @@ mod owner_tests {
         persist_active_owner(&owner).await?;
         assert!(crate::core::installation::inspect(&[], false).await?.core_busy);
         tokio::time::timeout(std::time::Duration::from_secs(3), super::restore_desired_state()).await??;
-        let status = crate::core::installation::inspect(&[], false).await?;
+        let every_core: Vec<_> = crate::CORE_NAMES
+            .iter()
+            .map(|name| crate::CoreRequirement {
+                name: format!("{name}{}", std::env::consts::EXE_SUFFIX),
+                sha256: None,
+            })
+            .collect();
+        let status = crate::core::installation::inspect(&every_core, false).await?;
+        assert_eq!(status.cores.len(), every_core.len());
         let occupied = status.core_busy;
         assert!(status.service_sha256.is_empty());
         clear_active_owner().await?;

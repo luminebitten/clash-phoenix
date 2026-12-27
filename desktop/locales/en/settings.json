@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "TUN Mode automatically disabled due to service unavailable",
-          "autoDisableFailed": "Failed to disable TUN Mode automatically"
+          "autoDisableFailed": "Failed to disable TUN Mode automatically",
+          "notStarted": "{{core}} could not start TUN and is running without it, so other apps are not protected. Another program may be using the adapter or DNS port 53."
         }
       }
     },
@@ -318,13 +319,13 @@
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "Release Version",
-        "alpha": "Alpha Version"
-      },
+      "notDownloaded": "Not downloaded",
+      "versionUnknown": "Version unavailable",
+      "checkFailed": "Update check failed",
+      "bundledMissing": "Mihomo is missing. Reinstall Clash Phoenix.",
       "download": {
         "title": "Download Core",
-        "message": "{{name}} is not bundled with the app and must be downloaded before it can be used.",
+        "message": "Download and switch to {{name}}? Phoenix will check your profile with the new core before switching.",
         "confirm": "Download"
       }
     },
@@ -493,6 +494,8 @@
     "update": {
       "title": "New Version v{{version}}",
       "manual": "This build uses manual updates.",
+      "connecting": "Connecting…",
+      "installing": "Installing…",
       "actions": {
         "goToRelease": "Go to Release Page",
         "update": "Update"
@@ -770,7 +773,7 @@
         "alreadyLatestVersion": "Already Using Latest Core Version",
         "changeSuccess": "Core changed successfully",
         "changeFailed": "Failed to change core",
-        "coreFallback": "Mihomo Alpha is no longer bundled with the app, so the core was switched back to Mihomo. Select it again in the Clash Core settings to download it.",
+        "coreFallback": "The selected core is missing. Phoenix switched to Mihomo. Select the missing core in Clash Core settings to download it again.",
         "geoDataUpdated": "GeoData Updated"
       },
       "clashService": {
@@ -788,6 +791,9 @@
   },
   "statuses": {
     "clash": {
+      "switching": "Switching…",
+      "downloading": "Downloading…",
+      "updating": "Updating…",
       "restarting": "Restarting Core..."
     },
     "clashService": {

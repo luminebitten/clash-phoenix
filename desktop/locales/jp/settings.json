@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "TUN Mode automatically disabled due to service unavailable",
-          "autoDisableFailed": "Failed to disable TUN Mode automatically"
+          "autoDisableFailed": "Failed to disable TUN Mode automatically",
+          "notStarted": "{{core}} は TUN を開始できず、TUN なしで動作しています。他のアプリの通信は保護されていません。アダプターまたは DNS ポート 53 を別のプログラムが使用している可能性があります。"
         }
       }
     },
@@ -318,13 +319,13 @@
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "正式版",
-        "alpha": "アルファ版"
-      },
+      "notDownloaded": "未ダウンロード",
+      "versionUnknown": "バージョンを取得できません",
+      "checkFailed": "更新を確認できませんでした",
+      "bundledMissing": "Mihomo が見つかりません。Clash Phoenix を再インストールしてください。",
       "download": {
         "title": "コアをダウンロード",
-        "message": "{{name}} コアはアプリに同梱されていないため、使用するにはダウンロードが必要です。",
+        "message": "{{name}} をダウンロードして切り替えますか？切り替え前に Phoenix が新しいコアでプロファイルを検証します。",
         "confirm": "ダウンロード"
       }
     },
@@ -493,6 +494,8 @@
     "update": {
       "title": "新バージョン v{{version}}",
       "manual": "このビルドは手動アップデートを使用します。",
+      "connecting": "接続中…",
+      "installing": "インストール中…",
       "actions": {
         "goToRelease": "リリースページに移動",
         "update": "更新"
@@ -770,7 +773,7 @@
         "alreadyLatestVersion": "すでに最新のコアバージョンを使用しています。",
         "changeSuccess": "コアの切り替えに成功しました。",
         "changeFailed": "コアの切り替えに失敗しました。",
-        "coreFallback": "Mihomo Alpha コアはアプリに同梱されなくなったため、Mihomo コアに切り替えました。引き続き使用するには、Clashコア設定で選択し直してダウンロードしてください。",
+        "coreFallback": "選択したコアが見つからないため、Mihomo に切り替えました。再ダウンロードするには、設定の「Clashコア」で元のコアを選択してください。",
         "geoDataUpdated": "GeoDataが更新されました。"
       },
       "clashService": {
@@ -788,6 +791,9 @@
   },
   "statuses": {
     "clash": {
+      "switching": "切り替え中…",
+      "downloading": "ダウンロード中…",
+      "updating": "更新中…",
       "restarting": "コアを再起動中..."
     },
     "clashService": {

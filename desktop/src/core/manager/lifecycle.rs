@@ -1,6 +1,6 @@
 use super::{CoreManager, RunningMode};
 use crate::config::{
-    Config, IVerge,
+    ClashCore, Config, IVerge,
     runtime::RuntimeSnapshot,
     snapshot::capture_config_files,
     transaction::{ConfigTransaction, TransactionEnv},
@@ -720,20 +720,27 @@ impl CoreManager {
         error.is::<CoreChanged>()
     }
 
-    #[tracing::instrument(skip_all, level = "info", fields(core = %clash_core))]
-    pub async fn change_core(&self, clash_core: &String) -> Result<()> {
-        if !IVerge::VALID_CLASH_CORES.contains(&clash_core.as_str()) {
-            anyhow::bail!("invalid clash core: {clash_core}");
-        }
+    #[tracing::instrument(skip_all, level = "info", fields(core = clash_core.id()))]
+    pub async fn change_core(&self, clash_core: ClashCore) -> Result<()> {
         let core_path = crate::utils::dirs::clash_core_path(clash_core)?;
         if !core_path.is_file() {
-            anyhow::bail!("clash core {clash_core} is not installed");
+            anyhow::bail!("clash core {} is not installed", clash_core.id());
         }
-        // The Service only runs approved copies, which a freshly downloaded core does not have yet.
-        if clash_core != IVerge::BUNDLED_CLASH_CORE
-            && RUN_STATE.settled().await.deciding_health() == Some(&ServiceHealth::Ready)
+        // The Service only runs approved copies. A freshly downloaded core has none yet, and the copy
+        // of a core that was updated while another one ran is out of date.
+        if RUN_STATE.settled().await.deciding_health() == Some(&ServiceHealth::Ready)
+            && let Err(error) = crate::core::service::ensure_approved_core(&core_path).await
         {
-            crate::core::service::ensure_approved_core(&core_path).await?;
+            // The installer approved the bundled core, so an earlier build of it can still run.
+            if !clash_core.is_bundled() {
+                return Err(error);
+            }
+            logging!(
+                warn,
+                Type::Core,
+                "the Service keeps its earlier copy of {}: {error:#}",
+                clash_core.id()
+            );
         }
 
         let config_write = Config::lock_config_write().await;
@@ -750,7 +757,7 @@ impl CoreManager {
         let result = Box::pin(run_core_change_transition(
             transaction,
             &verge,
-            clash_core,
+            &clash_core.id().into(),
             async || verge.latest_arc().save_file().await,
             || self.restart_core_during_config_update(),
             async || {

@@ -1165,6 +1165,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sha2 0.11.2",
  "socket2",
  "sysinfo 0.40.5",
  "sysproxy 0.7.3",
@@ -5889,6 +5890,7 @@ dependencies = [
  "tracing-estuary",
  "tracing-subscriber",
  "url",
+ "windows-registry",
  "windows-service",
  "windows-sys 0.61.2",
 ]

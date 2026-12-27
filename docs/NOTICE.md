@@ -17,6 +17,16 @@ Its source notices identify the original authors and revision.
 
 - [Phoenix artwork](../desktop/icons/phoenix.svg) is the source for the application
   and status icons. It is distributed with this project under the project license.
+- The [core icons](../desktop/assets/cores) are resized to 256 × 256 from
+  [Clash Nyanpasu](https://github.com/libnyanpasu/clash-nyanpasu/tree/6ea4cfc95dc4cba867123389fdb7d81b487f5d8b/frontend/nyanpasu/src/assets/image/core).
+  Nyanpasu's [credits](https://github.com/libnyanpasu/clash-nyanpasu/blob/6ea4cfc95dc4cba867123389fdb7d81b487f5d8b/credits/components.toml)
+  list [clash-rs](https://github.com/oxi-proxy/clash-rs) under
+  [Apache 2.0](https://github.com/libnyanpasu/clash-nyanpasu/blob/6ea4cfc95dc4cba867123389fdb7d81b487f5d8b/credits/licenses/clash-rs-LICENSE.txt)
+  with a [notice](https://github.com/libnyanpasu/clash-nyanpasu/blob/6ea4cfc95dc4cba867123389fdb7d81b487f5d8b/credits/licenses/clash-rs-NOTICE.txt)
+  covering builds with TUIC, and [Meow](https://github.com/meow-rs/meow-rs)
+  (© 2026 Max Lv) under the [MIT License](https://github.com/libnyanpasu/clash-nyanpasu/blob/6ea4cfc95dc4cba867123389fdb7d81b487f5d8b/credits/licenses/meow-LICENSE.txt).
+  The Mihomo entry covers its release branches and specifies no separate
+  license for the `clash.meta.png` artwork used here as `mihomo.png`.
 - [Maple Mono NF](https://github.com/subframe7536/maple-font) uses the
   [SIL Open Font License](../desktop/assets/fonts/MapleMono-LICENSE.txt).
 - Country flags on Windows come from [Twemoji](https://github.com/jdecked/twemoji) artwork,

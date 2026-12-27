@@ -45,7 +45,11 @@ impl RunStateEnv for RealEnv {
             }) {
             let name = format!(
                 "{}{}",
-                crate::config::Config::verge().await.latest_arc().get_valid_clash_core(),
+                crate::config::Config::verge()
+                    .await
+                    .latest_arc()
+                    .get_valid_clash_core()
+                    .id(),
                 std::env::consts::EXE_SUFFIX
             );
             let requirements = [phoenix_service::CoreRequirement { name, sha256: None }];

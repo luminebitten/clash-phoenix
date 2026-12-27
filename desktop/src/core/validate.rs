@@ -10,7 +10,7 @@ use std::{
 use tokio::fs;
 use tristr::alias::String;
 
-use crate::config::Config;
+use crate::config::{Config, CoreFamily};
 use crate::core::handle;
 use crate::singleton;
 use crate::utils::{dirs, help};
@@ -46,7 +46,7 @@ async fn validation_fingerprint(yaml: &str, check_path: &str) -> Option<Fingerpr
         .iter()
         .map(|asset| app_dir.join(asset))
         .collect::<Vec<_>>();
-    let core_path = dirs::clash_core_path(core.as_str()).ok()?;
+    let core_path = dirs::clash_core_path(core).ok()?;
     // Parses the configuration and looks up every file it names.
     crate::process::AsyncHandler::spawn_blocking(move || {
         Fingerprint::new(
@@ -351,13 +351,13 @@ impl CoreConfigValidator {
         logging!(info, Type::Validate, "开始验证配置文件: {}", config_path);
 
         let clash_core = Config::verge().await.latest_arc().get_valid_clash_core();
-        logging!(info, Type::Validate, "使用内核: {}", clash_core);
+        logging!(info, Type::Validate, "使用内核: {}", clash_core.id());
 
         let app_dir = dirs::app_home_dir()?;
         let app_dir_str = dirs::path_to_str(&app_dir)?;
         logging!(info, Type::Validate, "验证目录: {}", app_dir_str);
 
-        let mut command = crate::core::manager::core_command(clash_core.as_str()).map_err(|error| {
+        let mut command = crate::core::manager::core_command(clash_core).map_err(|error| {
             anyhow::anyhow!("failed to build validation command for core {clash_core:?}: {error:#}")
         })?;
         command.args(check_args(app_dir_str, config_path));
@@ -393,10 +393,15 @@ impl CoreConfigValidator {
 
         if has_error {
             logging!(info, Type::Validate, "发现错误，开始处理错误信息");
-            let error_msg: String = if !stdout.is_empty() {
-                str::from_utf8(stdout).unwrap_or_default().into()
-            } else if !stderr.is_empty() {
-                str::from_utf8(stderr).unwrap_or_default().into()
+            // Clash Rust and Meow give the reason on stderr; stdout holds the log that led up to it.
+            let (reason, rest) = match clash_core.family() {
+                CoreFamily::Mihomo => (stdout, stderr),
+                CoreFamily::ClashRs | CoreFamily::Meow => (stderr, stdout),
+            };
+            let error_msg: String = if !reason.is_empty() {
+                str::from_utf8(reason).unwrap_or_default().into()
+            } else if !rest.is_empty() {
+                str::from_utf8(rest).unwrap_or_default().into()
             } else if let Some(code) = status.code() {
                 format!("验证进程异常退出，退出码: {code}").into()
             } else {

@@ -16,21 +16,18 @@ use std::{
 };
 
 use crate::core::runstate::{RUN_STATE, RealEnv, RunStateStore};
-use crate::singleton;
+use crate::{config::ClashCore, singleton};
 
 pub(crate) static CLASH_LOGGER: LazyLock<Arc<LogRing>> = LazyLock::new(|| Arc::new(LogRing::new()));
 
 /// Only the bundled core sits beside the app executable; a downloaded core runs from its own data directory.
-pub(crate) fn core_command(clash_core: &str) -> Result<tokio::process::Command> {
+pub(crate) fn core_command(clash_core: ClashCore) -> Result<tokio::process::Command> {
     let program = crate::utils::dirs::clash_core_path(clash_core)?;
-    let command = tokio::process::Command::new(program);
+    let mut command = tokio::process::Command::new(program);
+    command.envs(phoenix_service::CORE_ENVIRONMENT);
     #[cfg(windows)]
-    let command = {
-        let mut command = command;
-        // 0x08000000 is CREATE_NO_WINDOW so core invocations never flash a console window.
-        command.creation_flags(0x0800_0000);
-        command
-    };
+    // 0x08000000 is CREATE_NO_WINDOW so core invocations never flash a console window.
+    command.creation_flags(0x0800_0000);
     Ok(command)
 }
 
@@ -178,6 +175,7 @@ impl CoreManager {
         *startup_error = None;
         drop(startup_error);
         crate::feat::network_rules::settings_changed();
+        crate::feat::watch_tun_start();
     }
 
     /// The Core is no longer running, for any reason.
@@ -311,8 +309,8 @@ singleton!(CoreManager, CORE_MANAGER);
 mod startup_error_tests {
     use super::{CoreFailure, CoreManager, RunningMode};
 
-    #[test]
-    fn recovery_invalidates_an_unread_startup_error_even_after_a_later_exit() {
+    #[tokio::test]
+    async fn recovery_invalidates_an_unread_startup_error_even_after_a_later_exit() {
         for mode in [RunningMode::Sidecar, RunningMode::Service] {
             let manager = CoreManager::isolated();
             manager.record_startup_error(CoreFailure::StartFailed("startup failed".into()));

@@ -35,6 +35,10 @@ struct Material;
 #[folder = "assets/interface/"]
 struct Interface;
 
+#[derive(rust_embed::RustEmbed)]
+#[folder = "assets/cores/"]
+struct CoreIcons;
+
 struct Assets;
 
 const APP_ICON: &[u8] = include_bytes!("../icons/128x128.png");
@@ -50,13 +54,17 @@ impl gpui::AssetSource for Assets {
         if let Some(name) = path.strip_prefix("interface/") {
             return Ok(Interface::get(name).map(|file| file.data));
         }
+        if let Some(name) = path.strip_prefix("cores/") {
+            return Ok(CoreIcons::get(name).map(|file| file.data));
+        }
         gpui_kit_assets::Assets.load(path)
     }
     fn list(&self, path: &str) -> Result<Vec<gpui::SharedString>> {
-        if path.starts_with("material") || path.starts_with("interface") {
+        if path.starts_with("material") || path.starts_with("interface") || path.starts_with("cores") {
             return Ok(Material::iter()
                 .map(|name| format!("material/{name}"))
                 .chain(Interface::iter().map(|name| format!("interface/{name}")))
+                .chain(CoreIcons::iter().map(|name| format!("cores/{name}")))
                 .filter(|name| name.starts_with(path))
                 .map(Into::into)
                 .collect());

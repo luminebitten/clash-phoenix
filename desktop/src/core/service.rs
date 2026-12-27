@@ -1,5 +1,5 @@
 use crate::{
-    config::{Config, runtime::RuntimeSnapshot},
+    config::{Config, IClashTemp, runtime::RuntimeSnapshot},
     core::{
         handle::Handle,
         notify::NoticeStatus,
@@ -140,7 +140,7 @@ pub(super) fn active_service_capabilities() -> ServiceCapabilities {
 /// there as soon as the core behind it may not be ours.
 fn clear_active_service_session() {
     ACTIVE_SERVICE_SESSION.lock().take();
-    if let Err(error) = dirs::sidecar_ipc_path().and_then(|path| use_core_endpoint(&path)) {
+    if let Err(error) = dirs::sidecar_ipc_path().and_then(|path| use_core_endpoint(&path, None)) {
         logging!(
             error,
             Type::Service,
@@ -149,8 +149,8 @@ fn clear_active_service_session() {
     }
 }
 
-fn use_core_endpoint(path: &Path) -> Result<()> {
-    Handle::mihomo().update_socket_path(dirs::path_to_str(path)?.to_owned())?;
+fn use_core_endpoint(path: &Path, secret: Option<&str>) -> Result<()> {
+    Handle::mihomo().update_endpoint(dirs::path_to_str(path)?, secret)?;
     Ok(())
 }
 
@@ -177,7 +177,7 @@ async fn collect_service_runtime_bundle(runtime: &RuntimeSnapshot) -> Result<Run
     let clash_core = verge_config.latest_arc().get_valid_clash_core();
     drop(verge_config);
 
-    let bin_path = dirs::clash_core_path(&clash_core)?;
+    let bin_path = dirs::clash_core_path(clash_core)?;
     let plan = collect_runtime_bundle(runtime.config()?, Some(&runtime.yaml), &dirs::app_home_dir()?)?;
     Ok(RuntimeBundle {
         yaml: plan.yaml.into_owned(),
@@ -281,6 +281,7 @@ async fn start_with_existing_service(runtime: &RuntimeSnapshot, capabilities: Se
 
     let credentials = current_owner_credentials()?;
     let core_endpoint = dirs::ipc_path()?;
+    let secret = IClashTemp::controller_secret(runtime.config()?);
     let runtime = collect_service_runtime_bundle(runtime).await?;
     let request = StartClashRequest {
         runtime,
@@ -337,7 +338,7 @@ async fn start_with_existing_service(runtime: &RuntimeSnapshot, capabilities: Se
         }),
         capabilities,
     });
-    use_core_endpoint(&core_endpoint)?;
+    use_core_endpoint(&core_endpoint, secret.as_deref())?;
 
     // PAC follows the Running Mode; the caller opens it via `core_started(Service)`.
     start_owner_monitor();

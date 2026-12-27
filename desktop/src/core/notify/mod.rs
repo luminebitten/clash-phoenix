@@ -20,6 +20,7 @@ pub enum NoticeStatus {
     EnhanceRetiredKeys,
     TunModeAutoDisabled,
     TunModeAutoDisableFailed,
+    TunNotStarted,
     AppRestartCoreStopFailed,
     AppQuitCoreStopFailed,
     UpdateWithClashProxy,

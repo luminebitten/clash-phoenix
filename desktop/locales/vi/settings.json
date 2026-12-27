@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "Chế độ TUN đã tự động tắt vì dịch vụ không khả dụng",
-          "autoDisableFailed": "Không tự động tắt được chế độ TUN"
+          "autoDisableFailed": "Không tự động tắt được chế độ TUN",
+          "notStarted": "{{core}} không thể khởi động TUN và đang chạy mà không có TUN, nên các ứng dụng khác không được bảo vệ. Có thể chương trình khác đang dùng bộ điều hợp hoặc cổng DNS 53."
         }
       }
     },
@@ -318,13 +319,13 @@
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "Bản phát hành",
-        "alpha": "Bản Alpha"
-      },
+      "notDownloaded": "Chưa tải về",
+      "versionUnknown": "Không rõ phiên bản",
+      "checkFailed": "Không thể kiểm tra cập nhật",
+      "bundledMissing": "Không tìm thấy Mihomo. Hãy cài đặt lại Clash Phoenix.",
       "download": {
         "title": "Tải core",
-        "message": "{{name}} không được tích hợp sẵn trong ứng dụng. Bạn cần tải về trước khi sử dụng.",
+        "message": "Tải về và chuyển sang {{name}}? Phoenix sẽ dùng core mới để kiểm tra hồ sơ của bạn trước khi chuyển.",
         "confirm": "Tải về"
       }
     },
@@ -493,6 +494,8 @@
     "update": {
       "title": "Phiên bản mới v{{version}}",
       "manual": "Bản dựng này sử dụng cập nhật thủ công.",
+      "connecting": "Đang kết nối…",
+      "installing": "Đang cài đặt…",
       "actions": {
         "goToRelease": "Tới trang phát hành",
         "update": "Cập nhật"
@@ -770,7 +773,7 @@
         "alreadyLatestVersion": "Đang dùng phiên bản core mới nhất",
         "changeSuccess": "Đã đổi core thành công",
         "changeFailed": "Đổi core thất bại",
-        "coreFallback": "Ứng dụng không còn tích hợp sẵn Mihomo Alpha nên đã chuyển về Mihomo. Để tải Mihomo Alpha, hãy chọn lại trong phần cài đặt Clash Core.",
+        "coreFallback": "Không tìm thấy core đã chọn nên Phoenix đã chuyển sang Mihomo. Để tải lại core cũ, hãy chọn core đó trong phần cài đặt Clash Core.",
         "geoDataUpdated": "Đã cập nhật GeoData"
       },
       "clashService": {
@@ -788,6 +791,9 @@
   },
   "statuses": {
     "clash": {
+      "switching": "Đang chuyển core…",
+      "downloading": "Đang tải về…",
+      "updating": "Đang cập nhật…",
       "restarting": "Đang khởi động lại core..."
     },
     "clashService": {

@@ -6,7 +6,7 @@ use arc_swap::ArcSwap;
 use futures::{SinkExt as _, Stream, StreamExt as _};
 use http::{
     HeaderMap, HeaderValue,
-    header::{CONTENT_TYPE, HOST},
+    header::{AUTHORIZATION, CONTENT_TYPE, HOST},
 };
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::{Method, RequestBuilder, Response};
@@ -266,6 +266,8 @@ fn spawn_ws_json_stream<R, T: serde::de::DeserializeOwned + Send + 'static>(
 /// The local socket the controller listens on (named pipe on Windows, Unix socket on Unix).
 struct MihomoContext {
     socket_path: String,
+    /// Mihomo and Clash Rust trust every client of the local socket. Meow asks for the secret there too.
+    authorization: Option<HeaderValue>,
     /// Holds the reason instead while the socket path cannot be used yet.
     client: std::result::Result<reqwest::Client, String>,
 }
@@ -283,6 +285,13 @@ impl MihomoContext {
         #[cfg(unix)]
         let builder = builder.unix_socket(socket_path);
         Ok(builder.build()?)
+    }
+
+    fn bearer(secret: &str) -> Result<HeaderValue> {
+        let mut value = HeaderValue::from_bytes(format!("Bearer {secret}").as_bytes())
+            .map_err(|_| Error::FailedResponse("the controller secret cannot be sent in a header".into()))?;
+        value.set_sensitive(true);
+        Ok(value)
     }
 
     fn build_request(&self, method: Method, suffix_url: &str) -> Result<RequestBuilder> {
@@ -306,6 +315,9 @@ impl MihomoContext {
         let mut headers = HeaderMap::new();
         headers.insert(HOST, HeaderValue::from_static("localhost"));
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        if let Some(authorization) = &self.authorization {
+            headers.insert(AUTHORIZATION, authorization.clone());
+        }
         Ok(request.headers(headers).timeout(DEFAULT_REQUEST_TIMEOUT))
     }
 }
@@ -327,29 +339,45 @@ impl Mihomo {
     /// Creates a client configured for a local socket (named pipe on Windows, Unix socket on Unix).
     ///
     /// Construction is infallible: if `socket_path` is empty or the underlying HTTP client cannot
-    /// be initialized yet, requests return an error until [`Self::update_socket_path`] succeeds.
+    /// be initialized yet, requests return an error until [`Self::update_endpoint`] succeeds.
     pub fn new(socket_path: String) -> Self {
         let client = MihomoContext::build_client(&socket_path).map_err(|err| {
             log::warn!("failed to initialize mihomo client for socket '{socket_path}': {err}");
             err.to_string()
         });
         Self {
-            ctx: ArcSwap::from_pointee(MihomoContext { socket_path, client }),
+            ctx: ArcSwap::from_pointee(MihomoContext {
+                socket_path,
+                authorization: None,
+                client,
+            }),
             connection_manager: ConnectionManager::default(),
         }
     }
 
-    /// Keeps the current socket when no client can be built for the new one.
-    pub fn update_socket_path<S: Into<String>>(&self, socket_path: S) -> Result<()> {
+    /// Points requests at the core listening on `socket_path`, which was started with `secret`.
+    /// Keeps the current endpoint when no client can be built for the new one. A secret that no header can carry is
+    /// left out, because most cores do not ask for it on a local socket.
+    pub fn update_endpoint<S: Into<String>>(&self, socket_path: S, secret: Option<&str>) -> Result<()> {
         let socket_path = socket_path.into();
+        let authorization = secret.filter(|secret| !secret.is_empty()).and_then(|secret| {
+            MihomoContext::bearer(secret)
+                .inspect_err(|error| log::warn!("requests carry no secret: {error}"))
+                .ok()
+        });
         let client = Ok(MihomoContext::build_client(&socket_path)?);
-        self.ctx.store(Arc::new(MihomoContext { socket_path, client }));
+        self.ctx.store(Arc::new(MihomoContext {
+            socket_path,
+            authorization,
+            client,
+        }));
         Ok(())
     }
 
     async fn open_websocket(&self, suffix_url: &str, raw_query: Option<&str>) -> Result<(WsConnectionId, WsStream)> {
         let id = Uuid::new_v4();
-        let path = self.ctx.load().socket_path.clone();
+        let ctx = self.ctx.load_full();
+        let path = &ctx.socket_path;
         if path.is_empty() {
             return Err(Error::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -359,8 +387,11 @@ impl Mihomo {
 
         log::debug!("connecting to websocket, id: {id}");
         log::trace!("starting connect to websocket by using local socket: {path}");
-        let stream = connect_to_socket(&path).await?;
-        let request = websocket_url(suffix_url, raw_query).into_client_request()?;
+        let stream = connect_to_socket(path).await?;
+        let mut request = websocket_url(suffix_url, raw_query).into_client_request()?;
+        if let Some(authorization) = &ctx.authorization {
+            request.headers_mut().insert(AUTHORIZATION, authorization.clone());
+        }
         let (ws_stream, _) = client_async(request, stream).await?;
         Ok((id, ws_stream))
     }
@@ -611,10 +642,19 @@ impl Mihomo {
 
     pub async fn unfixed_proxy(&self, group_name: &str) -> Result<()> {
         let group_name_encode = encode_segment(group_name);
-        let response = self
-            .request(Method::DELETE, &format!("/proxies/{group_name_encode}"))?
-            .send_controller()
-            .await?;
+        let path = format!("/proxies/{group_name_encode}");
+        let mut response = self.request(Method::DELETE, &path)?.send_controller().await?;
+        // Clash Rust releases a node through the call that pins it, and only knows pins in URL test groups.
+        if response.status() == reqwest::StatusCode::METHOD_NOT_ALLOWED {
+            response = self
+                .request(Method::PUT, &path)?
+                .json(&json!({ "name": "" }))
+                .send_controller()
+                .await?;
+            if response.status() == reqwest::StatusCode::NOT_FOUND {
+                return Ok(());
+            }
+        }
         expect_success(response, || format!("unfixed group[{group_name}] failed")).await?;
         Ok(())
     }
@@ -791,6 +831,57 @@ mod tests {
         Ok(())
     }
 
+    /// Answers one request per status on the named pipe `name` and returns the requests.
+    #[cfg(windows)]
+    async fn answer_with(name: &str, statuses: [&str; 2]) -> std::io::Result<Vec<String>> {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        use tokio::net::windows::named_pipe::ServerOptions;
+
+        let mut pipe = ServerOptions::new().first_pipe_instance(true).create(name)?;
+        let mut requests = Vec::new();
+        for status in statuses {
+            pipe.connect().await?;
+            let next = ServerOptions::new().create(name)?;
+            let mut request = String::new();
+            // The body may come in a write of its own.
+            while !(request.ends_with('}') || request.ends_with("\r\n\r\n") && !request.contains("content-length")) {
+                let mut part = [0_u8; 1024];
+                let len = pipe.read(&mut part).await?;
+                request.push_str(&String::from_utf8_lossy(&part[..len]));
+            }
+            requests.push(request);
+            let response = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            pipe.write_all(response.as_bytes()).await?;
+            pipe = next;
+        }
+        Ok(requests)
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_pinned_node_is_released_where_delete_is_not_offered() -> Result<(), Box<dyn std::error::Error>> {
+        for (answer, released) in [
+            ("202 Accepted", true),
+            ("404 Not Found", true),
+            ("400 Bad Request", false),
+        ] {
+            let name = format!(r"\\.\pipe\phoenix-test-{}", uuid::Uuid::new_v4());
+            let app = super::Mihomo::new(name.clone());
+            let (requests, result) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                tokio::join!(
+                    answer_with(&name, ["405 Method Not Allowed", answer]),
+                    app.unfixed_proxy("Auto")
+                )
+            })
+            .await?;
+            assert_eq!(result.is_ok(), released, "{answer}");
+            let requests = requests?;
+            assert!(requests[0].starts_with("DELETE /proxies/Auto "));
+            assert!(requests[1].starts_with("PUT /proxies/Auto ") && requests[1].ends_with(r#"{"name":""}"#));
+        }
+        Ok(())
+    }
+
     #[test]
     fn split_endpoint_parses_path_and_query() {
         assert_eq!(split_endpoint("/logs?level=info"), ("/logs", Some("level=info")));
@@ -808,11 +899,31 @@ mod tests {
         let request = |app: &super::Mihomo| app.request(super::Method::GET, "/version").is_ok();
         let app = super::Mihomo::new(String::new());
         assert!(!request(&app));
-        assert!(app.update_socket_path("").is_err());
-        assert!(app.update_socket_path("phoenix-test").is_ok());
-        assert!(app.update_socket_path("").is_err());
+        assert!(app.update_endpoint("", None).is_err());
+        assert!(app.update_endpoint("phoenix-test", None).is_ok());
+        assert!(app.update_endpoint("", None).is_err());
         assert!(request(&app));
         assert_eq!(app.ctx.load().socket_path, "phoenix-test");
+    }
+
+    #[test]
+    fn requests_carry_the_secret_of_the_current_endpoint() -> crate::Result<()> {
+        let app = super::Mihomo::new("phoenix-test".into());
+        let sent = |app: &super::Mihomo| -> crate::Result<Option<Vec<u8>>> {
+            let request = app.request(super::Method::GET, "/version")?.build()?;
+            Ok(request
+                .headers()
+                .get(super::AUTHORIZATION)
+                .map(|value| value.as_bytes().to_vec()))
+        };
+        assert_eq!(sent(&app)?, None);
+        app.update_endpoint("phoenix-test", Some("pass wörd"))?;
+        assert_eq!(sent(&app)?, Some("Bearer pass wörd".as_bytes().to_vec()));
+        app.update_endpoint("phoenix-test", Some("line\nbreak"))?;
+        assert_eq!(sent(&app)?, None);
+        app.update_endpoint("phoenix-test", Some(""))?;
+        assert_eq!(sent(&app)?, None);
+        Ok(())
     }
 
     #[test]

@@ -17,12 +17,25 @@ pub(super) fn ensure_startup_reconciled() -> Result<()> {
     Ok(())
 }
 
+/// Call once no core of an earlier service runs any more; `core` is the process ID of the last one.
+async fn finish_reconciliation(core: Option<u32>) {
+    // A core that the app runs itself still needs its record, and must not start until this one is dealt with.
+    #[cfg(windows)]
+    match crate::execution::CoreExecutionGuard::acquire() {
+        Ok(_reservation) => crate::core::manager::restore_adapter_dns(core).await,
+        Err(error) => info!("Leaving the DNS servers of the network adapters alone: {error:#}"),
+    }
+    #[cfg(not(windows))]
+    let _ = core;
+    STARTUP_RECONCILED.store(true, Ordering::Release);
+}
+
 pub async fn reconcile_service_startup() -> Result<()> {
     STARTUP_RECONCILED.store(false, Ordering::Release);
     info!("Running service startup reconciliation");
 
     let Some(record) = read_core_runtime_record().await? else {
-        STARTUP_RECONCILED.store(true, Ordering::Release);
+        finish_reconciliation(None).await;
         return Ok(());
     };
 
@@ -37,10 +50,12 @@ pub async fn reconcile_service_startup() -> Result<()> {
         terminate_process_if_identity(record.pid, &record.identity, CORE_TERM_GRACE).await?;
         cleanup_core_socket(&record.ipc_path).await;
         remove_core_runtime_record().await;
-        STARTUP_RECONCILED.store(true, Ordering::Release);
+        finish_reconciliation(Some(record.pid)).await;
         return Ok(());
     }
 
+    // Another process may have the ID by now, and children of its own.
+    let core = current_identity.is_none().then_some(record.pid);
     if let Some(current_identity) = current_identity {
         warn!(
             "Runtime PID {} now belongs to a different process ({:?}); refusing to terminate it",
@@ -58,6 +73,6 @@ pub async fn reconcile_service_startup() -> Result<()> {
     }
 
     remove_core_runtime_record().await;
-    STARTUP_RECONCILED.store(true, Ordering::Release);
+    finish_reconciliation(core).await;
     Ok(())
 }

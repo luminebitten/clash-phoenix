@@ -1,4 +1,6 @@
 use super::{CoreManager, PROFILE_SELECTIONS_PENDING_COMMIT, RunningMode};
+#[cfg(target_os = "windows")]
+use crate::config::CoreFamily;
 use crate::core::notify::NoticeStatus;
 use crate::core::service::StageRequest;
 use crate::{
@@ -146,6 +148,20 @@ where
     }
 }
 
+/// Meow leaves the DNS servers of all network adapters on itself when a new configuration turns its TUN off. They are
+/// given back between two runs of the core, so TUN is switched by a restart.
+#[cfg(target_os = "windows")]
+async fn switches_tun_of_meow(runtime: &RuntimeSnapshot) -> Result<bool> {
+    let has_tun = |config: &serde_yaml_ng::Mapping| {
+        let enable = config.get("tun").and_then(|tun| tun.get("enable"));
+        enable.and_then(serde_yaml_ng::Value::as_bool).unwrap_or(false)
+    };
+    let core = Config::verge().await.data_arc().get_valid_clash_core();
+    let running = Config::runtime().await.data_arc();
+    let had_tun = running.config.as_ref().is_some_and(has_tun);
+    Ok(core.family() == CoreFamily::Meow && had_tun != has_tun(runtime.config()?))
+}
+
 impl CoreManager {
     /// Claims the only configuration update that may run, for callers that write no source settings.
     pub(super) fn claim_update(&self) -> std::result::Result<ConfigUpdateGuard<'_>, ConfigUpdateBusy> {
@@ -187,6 +203,7 @@ impl CoreManager {
 
         Config::runtime().await.replace_draft(IRuntime {
             config: Some(clash_config.to_owned()),
+            written_tun: None,
             dns_override: None,
             exists_keys: HashSet::new(),
             chain_logs: Default::default(),
@@ -359,6 +376,11 @@ impl CoreManager {
 
     /// Applies a generated configuration through the active core owner.
     async fn apply_config(&self, path: PathBuf, runtime: &RuntimeSnapshot) -> Result<()> {
+        #[cfg(target_os = "windows")]
+        if switches_tun_of_meow(runtime).await? {
+            return self.restart_core_during_config_update().await;
+        }
+
         if matches!(*self.get_running_mode(), RunningMode::Service) {
             let _lifecycle = self.lifecycle_lock.lock().await;
             if !matches!(*self.get_running_mode(), RunningMode::Service) {
@@ -439,6 +461,7 @@ impl CoreManager {
 
     async fn reload_config(&self, path: &str) -> Result<(), MihomoError> {
         handle::Handle::mihomo().reload_config(true, path).await?;
+        crate::feat::watch_tun_start();
         // A hot reload can reset the parent selector even if the chain itself is still selected.
         let profiles = Config::profiles().await;
         let committed = profiles.data_arc();

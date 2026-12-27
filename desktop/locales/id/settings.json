@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "TUN Mode automatically disabled due to service unavailable",
-          "autoDisableFailed": "Failed to disable TUN Mode automatically"
+          "autoDisableFailed": "Failed to disable TUN Mode automatically",
+          "notStarted": "{{core}} tidak dapat memulai TUN dan berjalan tanpanya, sehingga aplikasi lain tidak terlindungi. Program lain mungkin sedang memakai adaptor atau port DNS 53."
         }
       }
     },
@@ -318,13 +319,13 @@
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "Versi Rilis",
-        "alpha": "Versi Alpha"
-      },
+      "notDownloaded": "Belum diunduh",
+      "versionUnknown": "Versi tidak tersedia",
+      "checkFailed": "Gagal memeriksa pembaruan",
+      "bundledMissing": "Mihomo tidak ditemukan. Instal ulang Clash Phoenix.",
       "download": {
         "title": "Unduh Inti",
-        "message": "{{name}} tidak disertakan dalam aplikasi dan harus diunduh sebelum dapat digunakan.",
+        "message": "Unduh dan beralih ke {{name}}? Phoenix akan memeriksa profil Anda dengan inti baru sebelum beralih.",
         "confirm": "Unduh"
       }
     },
@@ -493,6 +494,8 @@
     "update": {
       "title": "Versi Baru v{{version}}",
       "manual": "Build ini menggunakan pembaruan manual.",
+      "connecting": "Menghubungkan…",
+      "installing": "Menginstal…",
       "actions": {
         "goToRelease": "Pergi ke Halaman Rilis",
         "update": "Perbarui"
@@ -770,7 +773,7 @@
         "alreadyLatestVersion": "Sudah menggunakan versi inti terbaru",
         "changeSuccess": "Inti berhasil diubah",
         "changeFailed": "Gagal mengubah inti",
-        "coreFallback": "Mihomo Alpha tidak lagi disertakan dalam aplikasi, sehingga inti dikembalikan ke Mihomo. Pilih lagi di pengaturan Inti Clash untuk mengunduhnya.",
+        "coreFallback": "Inti yang dipilih tidak ditemukan. Phoenix beralih ke Mihomo. Pilih inti yang hilang di pengaturan Inti Clash untuk mengunduhnya lagi.",
         "geoDataUpdated": "GeoData Diperbarui"
       },
       "clashService": {
@@ -788,7 +791,10 @@
   },
   "statuses": {
     "clash": {
-      "restarting": "Restarting Core..."
+      "switching": "Beralih inti…",
+      "downloading": "Mengunduh…",
+      "updating": "Memperbarui…",
+      "restarting": "Memulai ulang inti…"
     },
     "clashService": {
       "installing": "Memasang Layanan...",

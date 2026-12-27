@@ -20,7 +20,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result, anyhow};
 use phoenix_config_render::runtime_bundle::resolve_provider_path_conflicts;
-use phoenix_config_render::sanitize_tunnels_proxy;
+use phoenix_config_render::{adapt_to_core, sanitize_tunnels_proxy};
 use phoenix_logging::{Type, logging, logging_error};
 use phoenix_task::draft::Draft;
 use phoenix_task::retry::{RetryError, RetryPolicy, retry};
@@ -296,9 +296,13 @@ impl Config {
         if let Some(port) = MixedPort::session_fallback() {
             config.insert(MIXED_PORT_KEY.into(), port.into());
         }
+        let written_tun = config.get("tun").cloned();
+        let core = Self::verge().await.latest_arc().get_valid_clash_core();
+        adapt_to_core(&mut config, core.family().dialect());
 
         Ok(IRuntime {
             config: Some(config),
+            written_tun,
             dns_override: Some(dns_override),
             exists_keys,
             chain_logs: logs,

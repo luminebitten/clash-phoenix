@@ -1421,6 +1421,13 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
         }),
         S::TunModeAutoDisabled => info(t!("settings.sections.system.notifications.tunMode.autoDisabled")),
         S::TunModeAutoDisableFailed => error(t!("settings.sections.system.notifications.tunMode.autoDisableFailed")),
+        S::TunNotStarted => Some((
+            format::template(
+                &t!("settings.sections.system.notifications.tunMode.notStarted"),
+                &[("{{core}}", message)],
+            ),
+            Tone::Error,
+        )),
         S::AppRestartCoreStopFailed => error(t!("layout.feedback.errors.restartCoreStopFailed")),
         S::AppQuitCoreStopFailed => error(t!("layout.feedback.errors.quitCoreStopFailed")),
         S::UpdateWithClashProxy => info(t!("settings.feedback.notifications.updater.withClashProxySuccess")),
