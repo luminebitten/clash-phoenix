@@ -50,17 +50,15 @@ fn effective_service_state(
     desired_running: bool,
     core_pid: Option<u32>,
 ) -> ServiceLifecycleState {
-    if matches!(
-        core_reported,
-        ServiceLifecycleState::Fatal | ServiceLifecycleState::RecoveringCore | ServiceLifecycleState::Starting
-    ) && is_active
-        && desired_running
-    {
-        core_reported
-    } else if reported != ServiceLifecycleState::Fatal && is_active && desired_running && core_pid.is_none() {
-        ServiceLifecycleState::RecoveringCore
-    } else {
-        reported
+    if reported == ServiceLifecycleState::Fatal || !is_active || !desired_running {
+        return reported;
+    }
+    match core_reported {
+        ServiceLifecycleState::Fatal | ServiceLifecycleState::RecoveringCore | ServiceLifecycleState::Starting => {
+            core_reported
+        }
+        _ if core_pid.is_none() => ServiceLifecycleState::RecoveringCore,
+        _ => reported,
     }
 }
 
@@ -84,16 +82,16 @@ mod tests {
             ),
             ServiceLifecycleState::RecoveringCore
         );
-        assert_eq!(
-            effective_service_state(
-                ServiceLifecycleState::Fatal,
-                ServiceLifecycleState::Running,
-                true,
-                true,
-                None,
-            ),
-            ServiceLifecycleState::Fatal
-        );
+        for core in [
+            ServiceLifecycleState::Running,
+            ServiceLifecycleState::Starting,
+            ServiceLifecycleState::RecoveringCore,
+        ] {
+            assert_eq!(
+                effective_service_state(ServiceLifecycleState::Fatal, core, true, true, None),
+                ServiceLifecycleState::Fatal
+            );
+        }
         assert_eq!(
             effective_service_state(
                 ServiceLifecycleState::Running,
