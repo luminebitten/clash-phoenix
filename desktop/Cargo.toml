@@ -39,6 +39,7 @@ phoenix-mihomo = { workspace = true }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "runtime_shaders"] }
 gpui-kit-assets = { version = "=1.1.0", features = ["bundled"] }
+gpui-base = "=1.1.0"
 gpui-component = { version = "=1.1.0", features = ["tree-sitter-yaml", "tree-sitter-javascript"] }
 async-channel = "2.5.0"
 url = "2.5.9"

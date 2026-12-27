@@ -556,6 +556,8 @@ pub(super) fn modal_frame(
             .snap_to_window()
             .child(backdrop),
     )
+    // A dialog paints at 10 above its layer's base, and popups inside this one at 100.
+    .with_priority(gpui_base::layer_priority(20))
     .into_any_element()
 }
 

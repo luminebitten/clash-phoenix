@@ -1121,6 +1121,7 @@ dependencies = [
  "getrandom 0.4.4",
  "global-hotkey",
  "gpui",
+ "gpui-base",
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",
