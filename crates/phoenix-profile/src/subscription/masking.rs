@@ -47,26 +47,6 @@ fn push_masked_url(result: &mut String, url: &str) {
 
 /// Masks every HTTP(S) URL embedded in a log string while preserving surrounding text.
 pub fn mask_err(err: &str) -> String {
-    replace_urls(err, push_masked_url)
-}
-
-/// Reduces every HTTP(S) URL embedded in a log string to its scheme and host.
-pub fn keep_url_origins(text: &str) -> String {
-    replace_urls(text, |result, url| {
-        let host_start = url.find("://").map_or(0, |scheme| scheme + 3);
-        let authority_end = url[host_start..]
-            .find(['/', '?', '#'])
-            .map_or(url.len(), |end| host_start + end);
-        let authority = &url[host_start..authority_end];
-        result.push_str(&url[..host_start]);
-        result.push_str(authority.rsplit_once('@').map_or(authority, |(_, host)| host));
-        if authority_end < url.len() {
-            result.push_str("/***");
-        }
-    })
-}
-
-fn replace_urls(err: &str, push: impl Fn(&mut String, &str)) -> String {
     let mut result = String::with_capacity(err.len());
     let mut remaining = err;
     loop {
@@ -85,8 +65,51 @@ fn replace_urls(err: &str, push: impl Fn(&mut String, &str)) -> String {
         let url_end = remaining
             .find(|c: char| c.is_whitespace() || matches!(c, ')' | ']' | '"' | '\''))
             .unwrap_or(remaining.len());
-        push(&mut result, &remaining[..url_end]);
+        push_masked_url(&mut result, &remaining[..url_end]);
         remaining = &remaining[url_end..];
     }
     result
+}
+
+/// Reduces every HTTP(S) URL embedded in a log string to its scheme and host.
+pub fn keep_url_origins(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut end = 0;
+    let lower = text.to_ascii_lowercase();
+    for (at, _) in lower.match_indices("://") {
+        if at < end || !(lower[..at].ends_with("http") || lower[..at].ends_with("https")) {
+            continue;
+        }
+        let start = at + 3;
+        result.push_str(&text[end..start]);
+        let rest = &text[start..];
+        let stop = rest.find(|c: char| c.is_whitespace() || c == '"').unwrap_or(rest.len());
+        // Brackets and parentheses can be part of the URL, including an IPv6 host.
+        let url = rest[..stop].trim_end_matches([')', ']', '\'', ':', ',', '.', ';']);
+        let authority_end = url.find(['/', '\\', '?', '#']).unwrap_or(url.len());
+        let authority = &url[..authority_end];
+        result.push_str(authority.rsplit_once('@').map_or(authority, |(_, host)| host));
+        if authority_end < url.len() {
+            result.push_str("/***");
+        }
+        end = start + url.len();
+    }
+    result.push_str(&text[end..]);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep_url_origins;
+
+    #[test]
+    fn keeps_ipv6_brackets_and_surrounding_text_but_no_credentials() {
+        assert_eq!(
+            keep_url_origins(r"Échec [HtTp://user:pass@[::1]:8080/sub?token=abc] and (HTTPS://Host\private)"),
+            "Échec [HtTp://[::1]:8080/***] and (HTTPS://Host/***)"
+        );
+        assert_eq!(keep_url_origins("http://[::1]/sub?token=abc"), "http://[::1]/***");
+        assert_eq!(keep_url_origins("http://[::1] is down"), "http://[::1] is down");
+        assert_eq!(keep_url_origins("https://a/foo(bar)?secret"), "https://a/***");
+    }
 }
