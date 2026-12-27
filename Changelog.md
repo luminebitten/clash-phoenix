@@ -21,58 +21,90 @@
        scripts/release/group-platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
-## v2.8.0
+## v2.9.0
 
-- **Mihomo 内核升级至 v1.19.35**
+- **Mihomo 内核升级至 v1.19.36**
+- **Clash Phoenix 改用自己的系统服务和内核，不再与 Clash Verge 共用。Linux 和 macOS 用户更新后，请在「设置」>「Clash 内核」中安装一次服务**
 
 <details>
 <summary><strong> 🐞 修复问题 </strong></summary>
 
-- 修复「日志」页中换行的错误信息与下一行重叠
-- 修复深色主题下菜单和首页节点选择框的悬停项没有高亮
-- 修复「设置」页搜索框的边框穿过标签文字
+- 修复「安装服务」等确认框被设置窗口挡住，点击后没有反应
+- 修复在确认框中按 Esc 会连同下面的设置窗口一起关闭
+- 修复卸载 Clash Verge 后，Phoenix 的虚拟网卡模式无法使用
+- 修复「连接」页的搜索会匹配没有显示出来的进程路径和连接 ID
+- 修复首页与侧边栏的流量图比例不同，短时高速下载会压平首页的曲线
+
+**🖥️ Windows**
+
+- 修复 Windows 上只有页面标题能拖动窗口，现在整个窗口顶部都可以拖动
+
+**🐧 Linux**
+
+- 修复 Linux 上窗口有两个标题栏或缺少窗口按钮，边框改由应用自己绘制
 
 </details>
 
 <details>
 <summary><strong> ✨ 新增功能 </strong></summary>
 
-- 新增「广告拦截」：在订阅菜单中为每个订阅选择 EasyList、OISD 等拦截列表，或粘贴其他列表的网址，每天自动更新
-- 新增「允许的网站」，不受拦截列表影响，并可随时暂停广告拦截
+- 新增内核选择：在「Clash 内核」中下载并切换 Clash Rust、Meow 或各内核的 Alpha 版本，切换前先检查当前配置
+- 新增与 Clash Verge 同时运行：两个应用互不影响，代理端口相同时会提示
+- 新增提示：内核已经运行，但虚拟网卡没有启动
+
+**🐧 Linux**
+
+- 新增 Arch Linux 软件包：可从 AUR 安装 `clash-phoenix-bin`
 
 </details>
 
 <details>
 <summary><strong> 🚀 优化改进 </strong></summary>
 
-- 优化新安装的默认设置：使用 Dracula 主题，切换到其他窗口时流量统计继续刷新
+- 优化日志：操作失败的原因都会写入日志，其中的网址只保留域名
 
 </details>
 
 ### English
 
-- **Mihomo core v1.19.35**
+- **Mihomo core v1.19.36**
+- **Clash Phoenix now has its own system service and core instead of sharing them with Clash Verge. On Linux and macOS, install the service once after updating, under Settings > Clash Core**
 
 <details>
 <summary><strong> 🐞 Bug Fixes </strong></summary>
 
-- Fixed error messages with a line break overlapping the next row on the Logs page
-- Fixed hovered items not being highlighted in menus and the Home node picker in dark themes
-- Fixed the border of the search field on the Settings page crossing its label
+- Fixed confirmations such as Install Service opening behind the settings dialog, so that nothing seemed to happen
+- Fixed Esc in a confirmation also closing the settings dialog below it
+- Fixed TUN mode in Phoenix failing after Clash Verge was uninstalled
+- Fixed the search on the Connections page matching process paths and connection IDs that are not shown
+- Fixed the traffic graphs on Home and in the sidebar using different scales, so one fast download flattened the graph on Home
+
+**🖥️ Windows**
+
+- Fixed only the page title moving the window on Windows; the whole top of the window now does
+
+**🐧 Linux**
+
+- Fixed two title bars or missing window buttons on Linux; the app now draws its own window frame
 
 </details>
 
 <details>
 <summary><strong> ✨ New Features </strong></summary>
 
-- Added Ad Blocking: choose blocklists such as EasyList and OISD for each subscription from its menu, or paste the URL of another list; lists renew daily
-- Added Allowed Sites, which blocklists never block, and a switch that pauses ad blocking
+- Added a choice of cores: download Clash Rust, Meow, or the alpha build of any core under Clash Core and switch between them; your profile is checked first
+- Added support for running beside Clash Verge without affecting it, with a warning when both use the same proxy port
+- Added a notice when the core is running but TUN did not start
+
+**🐧 Linux**
+
+- Added an Arch Linux package: install `clash-phoenix-bin` from the AUR
 
 </details>
 
 <details>
 <summary><strong> 🚀 Improvements </strong></summary>
 
-- Improved the defaults of new installs: the Dracula theme, and traffic statistics that keep updating while another window is in use
+- Improved the logs: the reason for every failed action is recorded, with web addresses reduced to their host
 
 </details>
