@@ -153,7 +153,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    needs: [prepare_release, upload_packages]
+    needs: [prepare_release, build, upload_packages]
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
@@ -169,9 +169,10 @@ jobs:
         with:
           node-version: '26.15.1'
 
-      # Packages bundle the latest stable core, whatever the changelog says.
       - name: Record the bundled Mihomo version
-        run: node scripts/ci/sync-mihomo-version.mjs
+        env:
+          MIHOMO_VERSION: ${{ needs.build.outputs.mihomo }}
+        run: node scripts/ci/sync-mihomo-version.mjs --version "$MIHOMO_VERSION"
 
       - name: Group changelog platforms
         run: bash ./scripts/release/group-platforms.sh

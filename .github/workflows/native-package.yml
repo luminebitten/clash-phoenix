@@ -53,6 +53,9 @@ on:
       version:
         description: Version stamped into every package
         value: ${{ jobs.plan.outputs.version }}
+      mihomo:
+        description: Mihomo version bundled in every package
+        value: ${{ jobs.plan.outputs.mihomo }}
 
 permissions:
   contents: read
@@ -68,6 +71,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       version: ${{ steps.plan.outputs.version }}
+      mihomo: ${{ steps.plan.outputs.mihomo }}
       updates: ${{ steps.plan.outputs.updates }}
     steps:
       - uses: actions/checkout@v7
@@ -135,6 +139,15 @@ jobs:
 
           version="$(bash scripts/release/version.sh resolve "$VERSION")"
 
+          # Mihomo may publish while the packages are built. They and the release notes must still agree.
+          mihomo="$(curl --fail --location --silent --show-error --retry 5 \
+            https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt)"
+          if [[ ! "$mihomo" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Unexpected Mihomo version: $mihomo"
+            exit 1
+          fi
+          echo "$mihomo" > mihomo-version.txt
+
           updates=false
           if [[ "$UPDATES" == true && -z "$PUBKEY$ENDPOINT" ]]; then
             echo '::warning::CVR_UPDATE_PUBKEY and CVR_UPDATE_ENDPOINT are not set; in-app updates are disabled in this build.'
@@ -155,8 +168,16 @@ jobs:
           {
             echo "matrix=[$(IFS=,; echo "${entries[*]}")]"
             echo "version=$version"
+            echo "mihomo=$mihomo"
             echo "updates=$updates"
           } >> "$GITHUB_OUTPUT"
+
+      # For Publish Without macOS, which cannot read the outputs of this run.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mihomo-version
+          path: mihomo-version.txt
+          retention-days: 3
 
   build:
     name: ${{ matrix.name }}
@@ -220,6 +241,7 @@ jobs:
         env:
           CVR_UPDATE_ENDPOINT: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_ENDPOINT || '' }}
           CVR_UPDATE_PUBKEY: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_PUBKEY || '' }}
+          CVR_MIHOMO_VERSION: ${{ needs.plan.outputs.mihomo }}
           MACOSX_DEPLOYMENT_TARGET: '11.0'
           RELEASE_LTO: ${{ inputs.release_lto }}
         run: |
