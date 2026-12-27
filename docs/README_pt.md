@@ -34,7 +34,7 @@ Você pode colar links de compartilhamento (`ss`, `ssr`, `vmess`, `vless`, `troj
 
 O Mihomo vem com o aplicativo. Em Ajustes > Núcleo do Clash você também pode baixar o [Clash Rust](https://github.com/oxi-proxy/clash-rs) ou o [Meow](https://github.com/meow-rs/meow-rs), ou a versão alfa de qualquer um dos três, e alternar entre eles. O Phoenix primeiro verifica seu perfil com o novo núcleo. Se esse núcleo o rejeitar ou não iniciar, o anterior continua em execução.
 
-Na dúvida, fique com o Mihomo. Os perfis são escritos no formato dele, e é ele que aceita mais tipos de nó. O Clash Rust acrescenta o Tor e os grupos Smart, que aprendem qual nó funciona melhor em cada site. O Meow segue as regras e as configurações de DNS do Mihomo mais de perto que o Clash Rust. No Windows, o Meow leva cerca de seis segundos para iniciar com o TUN e reinicia sempre que você liga ou desliga o TUN.
+Na dúvida, fique com o Mihomo. Os perfis são escritos no formato dele, e é ele que aceita mais tipos de nó. O Clash Rust acrescenta o Tor e os grupos Smart, que aprendem qual nó funciona melhor em cada site. O editor de grupos do Phoenix não oferece o tipo Smart, então escreva esse grupo no YAML do perfil. O Meow segue as regras e as configurações de DNS do Mihomo mais de perto que o Clash Rust. No Windows, o Meow leva cerca de seis segundos para iniciar com o TUN e reinicia sempre que você liga ou desliga o TUN.
 
 | | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
 | --- | --- | --- | --- |

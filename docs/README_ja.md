@@ -34,7 +34,7 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 
 Mihomo はアプリに同梱されている。「設定」>「Clashコア」から [Clash Rust](https://github.com/oxi-proxy/clash-rs) や [Meow](https://github.com/meow-rs/meow-rs)、さらに 3 つそれぞれのアルファ版をダウンロードして切り替えられる。Phoenix はまず新しいコアでプロファイルを検証する。コアがプロファイルを拒否した場合や起動に失敗した場合は、それまでのコアが動き続ける。
 
-迷ったら Mihomo のままでよい。プロファイルは Mihomo の形式で書かれ、対応するノードの種類も最も多い。Clash Rust では Tor と、サイトごとに最適なノードを学習する Smart グループが使える。Meow はルールと DNS 設定の対応が Clash Rust よりも Mihomo に近い。Windows の Meow は TUN を有効にした状態での起動に約 6 秒かかり、TUN のオンとオフを切り替えるたびに再起動する。
+迷ったら Mihomo のままでよい。プロファイルは Mihomo の形式で書かれ、対応するノードの種類も最も多い。Clash Rust では Tor と、サイトごとに最適なノードを学習する Smart グループが使える。Phoenix のグループエディタに Smart はないため、プロファイルの YAML に直接書く。Meow はルールと DNS 設定の対応が Clash Rust よりも Mihomo に近い。Windows の Meow は TUN を有効にした状態での起動に約 6 秒かかり、TUN のオンとオフを切り替えるたびに再起動する。
 
 | | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
 | --- | --- | --- | --- |

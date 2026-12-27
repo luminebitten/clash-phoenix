@@ -34,7 +34,7 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo、Clash Rust 和 Meow 原生桌
 
 应用自带 Mihomo。在「设置」>「Clash 内核」中还可以下载 [Clash Rust](https://github.com/oxi-proxy/clash-rs) 或 [Meow](https://github.com/meow-rs/meow-rs)，以及这三种内核各自的 Alpha 版本，并随时切换。Phoenix 会先用新内核检查当前配置；如果新内核不接受该配置或无法启动，原来的内核会继续运行。
 
-拿不准就用 Mihomo：配置本来就按它的格式编写，它支持的节点类型也最多。Clash Rust 多了 Tor 和 Smart 代理组，后者会学习每个网站用哪个节点效果最好。Meow 在规则和 DNS 设置上比 Clash Rust 更接近 Mihomo。在 Windows 上，Meow 开启 TUN 时启动约需六秒，并且每次开关 TUN 都会重启。
+拿不准就用 Mihomo：配置本来就按它的格式编写，它支持的节点类型也最多。Clash Rust 多了 Tor 和 Smart 代理组，后者会学习每个网站用哪个节点效果最好。Phoenix 的代理组编辑器没有 Smart 类型，需要在配置的 YAML 里手动添加。Meow 在规则和 DNS 设置上比 Clash Rust 更接近 Mihomo。在 Windows 上，Meow 开启 TUN 时启动约需六秒，并且每次开关 TUN 都会重启。
 
 | | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
 | --- | --- | --- | --- |
