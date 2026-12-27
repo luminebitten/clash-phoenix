@@ -170,14 +170,19 @@ fn main() -> Result<(), Error> {
     } else {
         let unit = format!("{service_name}.service");
         let unit_file = std::path::Path::new("/etc/systemd/system").join(&unit);
-        let stop = run_command("systemctl", &["stop", &unit], debug);
-        let status = shared::system_command("systemctl")?
-            .args(["show", "--property=ActiveState", "--value", &unit])
-            .output()?;
-        // A retry after unit removal can fail to stop an already absent service.
-        if !status.status.success() || status.stdout.trim_ascii() != b"inactive" {
-            stop?;
-            anyhow::bail!("systemd could not confirm {unit} stopped: {status:?}");
+        // Without a running systemd, as in a container or chroot, nothing runs the service.
+        if std::path::Path::new("/run/systemd/system").is_dir() {
+            let stop = run_command("systemctl", &["stop", &unit], debug);
+            let status = shared::system_command("systemctl")?
+                .args(["show", "--property=ActiveState", "--value", &unit])
+                .output()?;
+            // A retry after unit removal can fail to stop an already absent service, and a service that
+            // crashed stays "failed" although nothing of it runs any more.
+            let stopped = matches!(status.stdout.trim_ascii(), b"inactive" | b"failed");
+            if !status.status.success() || !stopped {
+                stop?;
+                anyhow::bail!("systemd could not confirm {unit} stopped: {status:?}");
+            }
         }
         let _ = run_command("systemctl", &["disable", &unit], debug);
         if unit_file.try_exists()? {
