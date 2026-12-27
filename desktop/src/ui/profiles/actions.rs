@@ -112,6 +112,7 @@ impl ProfilesPage {
         self.rebuild_profile_cache();
         self.prune_stale_uid_state();
         self.sync_ad_block(cx);
+        self.sync_group_core();
         let shown_uids: Vec<String> = self.show_next_update.iter().cloned().collect();
         for uid in shown_uids {
             self.fetch_next_update_time(uid, cx);

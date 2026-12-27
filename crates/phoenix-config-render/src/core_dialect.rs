@@ -18,6 +18,10 @@ const IPV6_MIN_MTU: u64 = 1280;
 /// What Mihomo and Clash Rust give their TUN device when IPv6 is on.
 const TUN_ADDRESS6: &str = "fdfe:dcba:9876::1/126";
 
+/// What Mihomo tests the members of a group with unless the group says otherwise.
+const TEST_URL: &str = "https://www.gstatic.com/generate_204";
+const TEST_INTERVAL: u64 = 300;
+
 /// Keeps what a setting is for where `core` offers another way to it, and leaves the setting out
 /// where it does not.
 pub fn adapt_to_core(config: &mut Mapping, core: CoreDialect) {
@@ -41,10 +45,7 @@ fn flag(map: &Mapping, key: &str, default: bool) -> bool {
 }
 
 fn use_url_test(config: &mut Mapping, core: CoreDialect) {
-    let Some(Value::Sequence(groups)) = config.get_mut("proxy-groups") else {
-        return;
-    };
-    for group in groups.iter_mut().filter_map(Value::as_mapping_mut) {
+    for group in entries(config, "proxy-groups") {
         if group.get("type").and_then(Value::as_str) != Some("smart") {
             continue;
         }
@@ -221,9 +222,9 @@ fn raise_tun_mtu(config: &mut Mapping, core: CoreDialect) {
     }
 }
 
-fn proxies(config: &mut Mapping) -> impl Iterator<Item = &mut Mapping> {
+fn entries<'a>(config: &'a mut Mapping, list: &str) -> impl Iterator<Item = &'a mut Mapping> {
     config
-        .get_mut("proxies")
+        .get_mut(list)
         .and_then(Value::as_sequence_mut)
         .into_iter()
         .flatten()
@@ -233,7 +234,7 @@ fn proxies(config: &mut Mapping) -> impl Iterator<Item = &mut Mapping> {
 /// Only Mihomo knows the HTTP/1.1 transport. Clash Rust lets such a node fail every connection, and
 /// Meow refuses the profile. Behind TLS, sing-box servers accept the same transport as HTTP/2.
 fn use_http2_transport(config: &mut Mapping) {
-    for proxy in proxies(config) {
+    for proxy in entries(config, "proxies") {
         let is = |key: &str, value: &str| proxy.get(key).and_then(Value::as_str) == Some(value);
         if !is("type", "vless") || !is("network", "http") || !flag(proxy, "tls", false) {
             continue;
@@ -257,6 +258,21 @@ fn use_http2_transport(config: &mut Mapping) {
 }
 
 fn adapt_to_clash_rs(config: &mut Mapping) {
+    // The other group types may go without these.
+    for group in entries(config, "proxy-groups") {
+        if !matches!(
+            group.get("type").and_then(Value::as_str),
+            Some("url-test" | "fallback" | "load-balance")
+        ) {
+            continue;
+        }
+        if !group.get("url").is_some_and(is_set) {
+            group.insert("url".into(), TEST_URL.into());
+        }
+        if !group.contains_key("interval") {
+            group.insert("interval".into(), TEST_INTERVAL.into());
+        }
+    }
     // An address alone means UDP only there, and an empty one is refused. Mihomo answers DNS queries over TCP on it
     // as well, and takes an empty one for none.
     if let Some(dns) = config.get_mut("dns").and_then(Value::as_mapping_mut)
@@ -296,7 +312,7 @@ fn adapt_to_meow(config: &mut Mapping) {
     config.insert("traffic-ledger".into(), ledger.into());
 
     // Mihomo also reads numbers written as text. Meow refuses the profile for one in these options.
-    for proxy in proxies(config) {
+    for proxy in entries(config, "proxies") {
         let options = proxy.get_mut("smux").and_then(Value::as_mapping_mut);
         for value in options.into_iter().flat_map(Mapping::values_mut) {
             if let Some(number) = value.as_str().and_then(|text| text.parse::<u64>().ok()) {
@@ -440,7 +456,7 @@ proxies: [{name: A}, {name: Z}]
 proxy-providers: {second: {}, first: {}}
 proxy-groups:
 - {type: smart, proxies: [DIRECT, A], use: [second], include-all: true, filter: 'Z`A'}
-- {type: fallback, include-all-providers: true, filter: missing}
+- {type: select, include-all-providers: true, filter: missing}
 ",
             CoreDialect::ClashRs,
         );
@@ -450,8 +466,23 @@ proxy-groups:
                 "
 g:
 - {type: smart, proxies: [Z, A, DIRECT], use: [first, second]}
-- {type: fallback, use: [first, second]}
+- {type: select, use: [first, second]}
 "
+            )["g"]
+        );
+    }
+
+    #[test]
+    fn clash_rust_gets_the_test_settings_that_a_group_leaves_to_mihomo() {
+        let config = adapted(
+            "proxy-groups: [{type: url-test}, {type: fallback, url: 'http://a.test', interval: 60}, {type: select}, {type: smart}]",
+            CoreDialect::ClashRs,
+        );
+        assert_eq!(
+            config["proxy-groups"],
+            mapping(
+                "g: [{type: url-test, url: 'https://www.gstatic.com/generate_204', interval: 300}, \
+                 {type: fallback, url: 'http://a.test', interval: 60}, {type: select}, {type: smart}]"
             )["g"]
         );
     }
