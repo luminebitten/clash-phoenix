@@ -71,11 +71,8 @@ jobs:
               'tangled.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII2UShEm/FFPmYZUizaPnIqOJuynoCQpcLhl5PPHd02n' \
               > "$work/known_hosts"
           else
-            ssh-keyscan -T 10 -p "$port" "$host" > "$work/known_hosts"
-            if [[ ! -s "$work/known_hosts" ]]; then
-              echo "::error::Failed to fetch SSH host key for $host:$port."
-              exit 1
-            fi
+            echo "::error::Set repository variable TANGLED_SSH_KNOWN_HOSTS with the pinned SSH host key for $host:$port."
+            exit 1
           fi
 
           export GIT_SSH_COMMAND="ssh -i '$work/key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$work/known_hosts'"
