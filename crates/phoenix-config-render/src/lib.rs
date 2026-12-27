@@ -18,7 +18,7 @@ pub use ad_block::{
 };
 pub use core_dialect::{CoreDialect, adapt_to_core, count_included};
 pub use direct_apps::direct_app_rule;
-pub use error::ImportError;
+pub use error::{FilterError, ImportError};
 pub use import::{add_local_nodes, copy_routing, new_nodes};
 pub use seq::{GroupChange, SeqMap};
 pub use speed_test::{SPEED_TEST_GROUP, SpeedTestListener, speed_test_provider_group};

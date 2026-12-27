@@ -1,9 +1,8 @@
 //! Settings and profiles are written for Mihomo. Other cores refuse some of them, or read them
 //! differently, so the finished configuration is fitted to the core that will run it.
 
-use crate::{BUILTIN_POLICIES, is_set, seq::proxy_name, take_mapping};
+use crate::{BUILTIN_POLICIES, FilterError, is_set, seq::proxy_name, take_mapping};
 use fancy_regex::{Regex, RegexBuilder};
-use phoenix_logging::{Type, logging};
 use serde_yaml_ng::{Mapping, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -34,20 +33,21 @@ const PREVIEW_TIME: Duration = Duration::from_millis(100);
 
 /// Keeps what a setting is for where `core` offers another way to it, and leaves the setting out
 /// where it does not.
-pub fn adapt_to_core(config: &mut Mapping, core: CoreDialect) {
+pub fn adapt_to_core(config: &mut Mapping, core: CoreDialect) -> Result<(), FilterError> {
     raise_tun_mtu(config, core);
     if core != CoreDialect::ClashRs {
         use_url_test(config, core);
     }
     if core != CoreDialect::Mihomo {
         use_http2_transport(config);
-        expand_group_members(config, core);
+        expand_group_members(config, core)?;
     }
     match core {
         CoreDialect::Mihomo => {}
         CoreDialect::ClashRs => adapt_to_clash_rs(config),
         CoreDialect::Meow => adapt_to_meow(config),
     }
+    Ok(())
 }
 
 fn flag(map: &Mapping, key: &str, default: bool) -> bool {
@@ -84,62 +84,83 @@ fn adapter_type(kind: &str) -> &str {
     }
 }
 
-/// Reads and applies the filters of groups until the time is up. After that, they leave no node out.
-struct Matcher {
+/// Reads and applies the filters of one group until the time is up.
+struct Matcher<'a> {
+    group: &'a str,
     until: Instant,
 }
 
-impl Matcher {
-    fn expired(&self) -> bool {
-        Instant::now() >= self.until
-    }
-
-    fn patterns(&self, group: &Mapping, key: &str) -> Vec<Regex> {
+impl Matcher<'_> {
+    fn patterns(&self, group: &Mapping, key: &str) -> Result<Vec<Regex>, FilterError> {
         group
             .get(key)
             .and_then(Value::as_str)
             .filter(|patterns| !patterns.is_empty())
             .into_iter()
             .flat_map(|patterns| patterns.split('`'))
-            .take_while(|_| !self.expired())
-            .filter_map(|pattern| RegexBuilder::new(pattern).backtrack_limit(MATCH_STEPS).build().ok())
+            .map(|pattern| {
+                RegexBuilder::new(pattern)
+                    .backtrack_limit(MATCH_STEPS)
+                    .build()
+                    .map_err(|_| FilterError::Invalid {
+                        group: self.group.to_owned(),
+                        pattern: pattern.to_owned(),
+                    })
+            })
             .collect()
     }
 
-    fn matches(&self, pattern: &Regex, name: &str) -> bool {
-        !self.expired() && pattern.is_match(name).unwrap_or(false)
+    /// The first of `patterns` that matches.
+    fn position(&self, patterns: &[Regex], name: &str) -> Result<Option<usize>, FilterError> {
+        for (index, pattern) in patterns.iter().enumerate() {
+            let matched = pattern.is_match(name).map_err(|_| self.too_slow())?;
+            if Instant::now() >= self.until {
+                return Err(self.too_slow());
+            }
+            if matched {
+                return Ok(Some(index));
+            }
+        }
+        Ok(None)
+    }
+
+    fn too_slow(&self) -> FilterError {
+        FilterError::TooSlow {
+            group: self.group.to_owned(),
+        }
     }
 }
 
 /// How many of the profile's nodes get past the filters of a group that includes all of them.
-/// None if a filter is not a valid pattern.
-pub fn count_included(group: &Mapping, nodes: &[Value]) -> Option<usize> {
+pub fn count_included(group: &Mapping, nodes: &[Value]) -> Result<usize, FilterError> {
     let matcher = Matcher {
+        group: group_name(group),
         until: Instant::now() + PREVIEW_TIME,
     };
-    let patterns = |key| {
-        let text = group.get(key).and_then(Value::as_str).unwrap_or_default();
-        let patterns = matcher.patterns(group, key);
-        (text.is_empty() || matcher.expired() || patterns.len() == text.split('`').count()).then_some(patterns)
-    };
-    let (filters, excluded) = (patterns("filter")?, patterns("exclude-filter")?);
+    let filters = matcher.patterns(group, "filter")?;
+    let excluded = matcher.patterns(group, "exclude-filter")?;
     let exclude_type = group.get("exclude-type").and_then(Value::as_str).unwrap_or_default();
-    let included = |node: &&Value| {
+    let mut count = 0;
+    for node in nodes {
         let name = proxy_name(node).unwrap_or_default();
         let kind = node.get("type").and_then(Value::as_str).map_or("", adapter_type);
-        (filters.is_empty() || filters.iter().any(|re| matcher.matches(re, name)))
-            && !excluded.iter().any(|re| matcher.matches(re, name))
-            && !exclude_type.split('|').any(|t| t.eq_ignore_ascii_case(kind))
-    };
-    let count = nodes.iter().filter(included).count();
-    Some(if matcher.expired() { nodes.len() } else { count })
+        let included = (filters.is_empty() || matcher.position(&filters, name)?.is_some())
+            && matcher.position(&excluded, name)?.is_none()
+            && !exclude_type.split('|').any(|t| t.eq_ignore_ascii_case(kind));
+        count += usize::from(included);
+    }
+    Ok(count)
+}
+
+fn group_name(group: &Mapping) -> &str {
+    group.get("name").and_then(Value::as_str).unwrap_or_default()
 }
 
 /// Lists the nodes of the profile that Mihomo would put into each group. Clash Rust knows neither
 /// `include-all` nor filters, and Meow applies both to the nodes of providers only.
-fn expand_group_members(config: &mut Mapping, core: CoreDialect) {
+fn expand_group_members(config: &mut Mapping, core: CoreDialect) -> Result<(), FilterError> {
     let Some(Value::Sequence(groups)) = config.get_mut("proxy-groups") else {
-        return;
+        return Ok(());
     };
     let mut groups = std::mem::take(groups);
     let nodes = config
@@ -167,20 +188,12 @@ fn expand_group_members(config: &mut Mapping, core: CoreDialect) {
             }
         }
     }
-    let matcher = Matcher {
-        until: Instant::now() + MATCH_TIME,
-    };
+    let until = Instant::now() + MATCH_TIME;
     for group in groups.iter_mut().filter_map(Value::as_mapping_mut) {
-        expand_group(group, &names, &providers, &types, &matcher, core);
-    }
-    if matcher.expired() {
-        logging!(
-            warn,
-            Type::Config,
-            "the group filters of the profile took too long; some groups have all nodes"
-        );
+        expand_group(group, &names, &providers, &types, until, core)?;
     }
     config.insert("proxy-groups".into(), groups.into());
+    Ok(())
 }
 
 fn expand_group(
@@ -188,9 +201,11 @@ fn expand_group(
     names: &[&str],
     providers: &[&str],
     types: &HashMap<String, String>,
-    matcher: &Matcher,
+    until: Instant,
     core: CoreDialect,
-) {
+) -> Result<(), FilterError> {
+    let name = group_name(group).to_owned();
+    let matcher = Matcher { group: &name, until };
     let all = group.remove("include-all") == Some(Value::Bool(true));
     let all_nodes = group.remove("include-all-proxies") == Some(Value::Bool(true)) || all;
     let all_providers = group.remove("include-all-providers") == Some(Value::Bool(true)) || all;
@@ -203,8 +218,8 @@ fn expand_group(
         );
     }
     let with_providers = group.get("use").is_some_and(is_set);
-    let filters = matcher.patterns(group, "filter");
-    let excluded = matcher.patterns(group, "exclude-filter");
+    let filters = matcher.patterns(group, "filter")?;
+    let excluded = matcher.patterns(group, "exclude-filter")?;
     let exclude_type = group.get("exclude-type").cloned().unwrap_or_default();
     let exclude_type = exclude_type.as_str().unwrap_or_default();
     if core == CoreDialect::ClashRs {
@@ -213,50 +228,48 @@ fn expand_group(
         }
     }
     if !all_nodes && !all_providers && filters.is_empty() && excluded.is_empty() && exclude_type.is_empty() {
-        return;
+        return Ok(());
     }
     let fallback = group.remove("empty-fallback").unwrap_or_default();
     let mut members = match group.get("proxies") {
         Some(Value::Sequence(proxies)) => {
             let Some(names) = proxies.iter().map(Value::as_str).collect::<Option<Vec<_>>>() else {
-                return;
+                return Ok(());
             };
             names
         }
         None | Some(Value::Null) => Vec::new(),
-        _ => return,
+        _ => return Ok(()),
     };
     // Explicit members bypass the positive filter.
     if all_nodes {
-        let explicit = members.len();
-        members.extend(
-            names
-                .iter()
-                .filter(|name| filters.iter().any(|re| matcher.matches(re, name))),
-        );
-        // An empty group would connect directly.
-        if filters.is_empty() || matcher.expired() {
-            members.truncate(explicit);
-            members.extend_from_slice(names);
+        for name in names {
+            if filters.is_empty() || matcher.position(&filters, name)?.is_some() {
+                members.push(name);
+            }
         }
     }
     // With another provider, Mihomo orders by the first matching pattern and keeps each name once.
     if with_providers && filters.len() > 1 {
         let mut seen = HashSet::new();
         members.retain(|&name| seen.insert(name));
-        members.sort_by_cached_key(|name| {
-            filters
-                .iter()
-                .position(|re| matcher.matches(re, name))
-                .unwrap_or(usize::MAX)
-        });
+        let mut ranked = Vec::with_capacity(members.len());
+        for name in members {
+            ranked.push((matcher.position(&filters, name)?.unwrap_or(usize::MAX), name));
+        }
+        ranked.sort_by_key(|&(rank, _)| rank);
+        members = ranked.into_iter().map(|(_, name)| name).collect();
     }
-    members.retain(|&name| {
-        !excluded.iter().any(|re| matcher.matches(re, name))
-            && !types
-                .get(name)
-                .is_some_and(|kind| exclude_type.split('|').any(|t| t.eq_ignore_ascii_case(kind)))
-    });
+    let mut kept = Vec::with_capacity(members.len());
+    for name in members {
+        let excluded_type = types
+            .get(name)
+            .is_some_and(|kind| exclude_type.split('|').any(|t| t.eq_ignore_ascii_case(kind)));
+        if !excluded_type && matcher.position(&excluded, name)?.is_none() {
+            kept.push(name);
+        }
+    }
+    let mut members = kept;
     if members.is_empty() && !with_providers {
         // Mihomo falls back to COMPATIBLE, a direct connection that Clash Rust only knows as DIRECT.
         members.push(match fallback.as_str() {
@@ -272,6 +285,7 @@ fn expand_group(
             Value::Sequence(members.into_iter().map(Value::from).collect()),
         );
     }
+    Ok(())
 }
 
 /// Below the minimum, Mihomo runs on without the TUN, Clash Rust exits, and Meow refuses the
@@ -452,11 +466,13 @@ fn connect_directly(config: &mut Mapping, networks: &[Value]) {
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "tests assert by panicking")]
 mod tests {
-    use super::{CoreDialect, HashMap, Instant, Mapping, Matcher, Value, adapt_to_core, count_included, expand_group};
+    use super::{
+        CoreDialect, FilterError, HashMap, Instant, Mapping, Value, adapt_to_core, count_included, expand_group,
+    };
 
     fn adapted(yaml: &str, core: CoreDialect) -> Mapping {
         let mut config = mapping(yaml);
-        adapt_to_core(&mut config, core);
+        adapt_to_core(&mut config, core).expect("filters should apply");
         config
     }
 
@@ -536,18 +552,33 @@ g:
     }
 
     #[test]
-    fn filters_that_take_too_long_leave_no_node_out() {
-        let mut group = mapping("{type: select, proxies: [B], include-all: true, filter: A, exclude-filter: B}");
-        let late = Matcher { until: Instant::now() };
-        expand_group(
+    fn a_group_whose_filters_cannot_be_applied_is_refused_instead_of_getting_more_nodes() {
+        let slow = "proxies: [{name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}]";
+        for (nodes, filters) in [
+            ("proxies: [{name: A}]", "exclude-filter: '('"),
+            ("proxies: [{name: A}]", "filter: '['"),
+            (slow, r"exclude-filter: '^(a+)+\1b'"),
+        ] {
+            let config = format!(
+                "{nodes}
+proxy-groups: [{{name: G, type: select, include-all: true, {filters}}}]"
+            );
+            assert!(
+                adapt_to_core(&mut mapping(&config), CoreDialect::ClashRs).is_err(),
+                "{filters}"
+            );
+            assert_eq!(adapted(&config, CoreDialect::Mihomo), mapping(&config));
+        }
+        let mut group = mapping("{name: G, type: select, include-all: true, exclude-filter: B}");
+        let late = expand_group(
             &mut group,
-            &["A", "B"],
+            &["A"],
             &[],
             &HashMap::new(),
-            &late,
-            CoreDialect::ClashRs,
+            Instant::now(),
+            CoreDialect::Meow,
         );
-        assert_eq!(group, mapping("{type: select, proxies: [B, A, B]}"));
+        assert_eq!(late, Err(FilterError::TooSlow { group: "G".into() }));
     }
 
     #[test]
@@ -561,7 +592,7 @@ g:
         ] {
             let group = format!("{{name: G, type: select, include-all: true, {filters}}}");
             let list: Vec<Value> = serde_yaml_ng::from_str(nodes).expect("nodes");
-            assert_eq!(count_included(&mapping(&group), &list), count, "{filters}");
+            assert_eq!(count_included(&mapping(&group), &list).ok(), count, "{filters}");
             if let Some(count) = count {
                 let config = adapted(
                     &format!("{{proxies: {nodes}, proxy-groups: [{group}]}}"),
@@ -613,11 +644,10 @@ g:
     }
 
     #[test]
-    fn clash_rust_keeps_a_working_group_when_filters_are_invalid_or_match_nothing() {
+    fn clash_rust_keeps_a_working_group_when_filters_match_nothing() {
         for (fields, member) in [
             ("include-all: true, filter: missing", "DIRECT"),
             ("proxies: [A], exclude-filter: A, empty-fallback: REJECT", "REJECT"),
-            ("include-all-proxies: true, filter: '[', exclude-filter: '('", "A"),
         ] {
             let config = format!("proxies: [{{name: A}}]\nproxy-groups: [{{type: smart, {fields}}}]");
             assert_eq!(

@@ -10,6 +10,7 @@ use gpui::{
     AppContext as _, Context, Entity, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
 };
 use gpui_component::input::{InputEvent, InputState};
+use phoenix_config_render::{FilterError, count_included};
 use serde_yaml_ng::{Mapping, Value};
 
 use super::super::format::invalid_number;
@@ -330,8 +331,8 @@ pub(super) struct GroupForm {
     lines_scroll: UniformListScrollHandle,
     chosen_count: usize,
     used_count: usize,
-    /// How many nodes `include-all` brings. None if a filter cannot be read.
-    included: Option<usize>,
+    /// How many nodes `include-all` brings.
+    included: Result<usize, FilterError>,
 }
 
 impl GroupForm {
@@ -388,7 +389,7 @@ impl GroupForm {
             lines_scroll: UniformListScrollHandle::new(),
             chosen_count: 0,
             used_count: 0,
-            included: None,
+            included: Ok(0),
         };
         (form, subscriptions)
     }
@@ -776,7 +777,7 @@ impl SequenceEditorState {
             .count();
         self.group.included = current
             .as_ref()
-            .and_then(|group| phoenix_config_render::count_included(group, &self.group.nodes));
+            .map_or(Ok(0), |group| count_included(group, &self.group.nodes));
         self.group.lines = match (&current, self.group.tab) {
             (Some(group), Tab::Members) => self.member_lines(group, &groups),
             (Some(_), Tab::UsedIn) => self.parent_lines(own, &groups),

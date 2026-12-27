@@ -14,6 +14,7 @@ use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _, tooltip::Tooltip};
+use phoenix_config_render::FilterError;
 use serde_yaml_ng::{Mapping, Value};
 
 use super::super::rows::{Row, Section, render_sequence_list_panel};
@@ -220,10 +221,10 @@ fn selected(seq: &SequenceEditorState, narrow: bool, cx: &Context<ProfilesPage>)
         ));
     }
 
-    let included = form
-        .included
-        .filter(|_| is_on(group, INCLUDE_ALL) || is_on(group, INCLUDE_NODES))
-        .unwrap_or_default();
+    let included = match form.included {
+        Ok(count) if is_on(group, INCLUDE_ALL) || is_on(group, INCLUDE_NODES) => count,
+        _ => 0,
+    };
     let mut tabs = dialogs::segments(cx).flex_shrink_0();
     for (tab, id, label) in [
         (
@@ -484,14 +485,18 @@ fn members(
         || names(group, "use").next().is_some()
         || !text(group, "filter").is_empty()
         || !text(group, "exclude-filter").is_empty();
-    let count = all_nodes.then(|| match form.included {
-        Some(count) => kit::muted(
+    let count = all_nodes.then(|| match &form.included {
+        Ok(count) => kit::muted(
             t!("profiles.modals.groupsEditor.notes.matches")
                 .replace("{{count}}", &count.to_string())
                 .replace("{{total}}", &form.nodes.len().to_string()),
             cx,
         ),
-        None => kit::muted(t!("shared.validation.invalidRegex"), cx).text_color(cx.theme().warning),
+        Err(FilterError::Invalid { .. }) => {
+            kit::muted(t!("shared.validation.invalidRegex"), cx).text_color(cx.theme().warning)
+        }
+        // The time for a preview is short. Saving allows more, and names the group if that is not enough.
+        Err(FilterError::TooSlow { .. }) => div(),
     });
     let movable = form.chosen_only && row.section != Section::Original;
     column_with_list(

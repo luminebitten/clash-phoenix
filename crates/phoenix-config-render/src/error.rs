@@ -1,3 +1,12 @@
+/// A group whose filters cannot be applied would get nodes that they are meant to keep out.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum FilterError {
+    #[error("the filter {pattern:?} of the proxy group {group:?} is not a valid pattern")]
+    Invalid { group: String, pattern: String },
+    #[error("the filters up to the proxy group {group:?} take too long")]
+    TooSlow { group: String },
+}
+
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ImportError {
     #[error("expected a valid {0} section")]
