@@ -27,6 +27,7 @@ pub fn adapt_to_core(config: &mut Mapping, core: CoreDialect) {
     }
     if core != CoreDialect::Mihomo {
         use_http2_transport(config);
+        expand_group_members(config, core);
     }
     match core {
         CoreDialect::Mihomo => {}
@@ -54,10 +55,6 @@ fn use_url_test(config: &mut Mapping, core: CoreDialect) {
         if group.remove("udp") == Some(Value::Bool(false)) && core == CoreDialect::Mihomo {
             group.insert("disable-udp".into(), true.into());
         }
-        // Meow's include-all only collects providers.
-        if core == CoreDialect::Meow && flag(group, "include-all", false) {
-            group.insert("include-all-proxies".into(), true.into());
-        }
     }
 }
 
@@ -76,21 +73,20 @@ fn adapter_type(kind: &str) -> &str {
     }
 }
 
-fn take_patterns(group: &mut Mapping, key: &str) -> Vec<Regex> {
-    let Some(Value::String(patterns)) = group.remove(key) else {
-        return Vec::new();
-    };
-    if patterns.is_empty() {
-        return Vec::new();
-    }
-    patterns
-        .split('`')
+fn patterns(group: &Mapping, key: &str) -> Vec<Regex> {
+    group
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|patterns| !patterns.is_empty())
+        .into_iter()
+        .flat_map(|patterns| patterns.split('`'))
         .filter_map(|pattern| Regex::new(pattern).ok())
         .collect()
 }
 
-/// Clash Rust gets provider nodes at run time. Only the names in the profile can be filtered here.
-fn expand_group_members(config: &mut Mapping) {
+/// Lists the nodes of the profile that Mihomo would put into each group. Clash Rust knows neither
+/// `include-all` nor filters, and Meow applies both to the nodes of providers only.
+fn expand_group_members(config: &mut Mapping, core: CoreDialect) {
     let Some(Value::Sequence(groups)) = config.get_mut("proxy-groups") else {
         return;
     };
@@ -121,12 +117,18 @@ fn expand_group_members(config: &mut Mapping) {
         }
     }
     for group in groups.iter_mut().filter_map(Value::as_mapping_mut) {
-        expand_group(group, &names, &providers, &types);
+        expand_group(group, &names, &providers, &types, core);
     }
     config.insert("proxy-groups".into(), groups.into());
 }
 
-fn expand_group(group: &mut Mapping, names: &[&str], providers: &[&str], types: &HashMap<String, String>) {
+fn expand_group(
+    group: &mut Mapping,
+    names: &[&str],
+    providers: &[&str],
+    types: &HashMap<String, String>,
+    core: CoreDialect,
+) {
     let all = group.remove("include-all") == Some(Value::Bool(true));
     let all_nodes = group.remove("include-all-proxies") == Some(Value::Bool(true)) || all;
     let all_providers = group.remove("include-all-providers") == Some(Value::Bool(true)) || all;
@@ -139,10 +141,15 @@ fn expand_group(group: &mut Mapping, names: &[&str], providers: &[&str], types: 
         );
     }
     let with_providers = group.get("use").is_some_and(is_set);
-    let filters = take_patterns(group, "filter");
-    let excluded = take_patterns(group, "exclude-filter");
-    let exclude_type = group.remove("exclude-type").unwrap_or_default();
+    let filters = patterns(group, "filter");
+    let excluded = patterns(group, "exclude-filter");
+    let exclude_type = group.get("exclude-type").cloned().unwrap_or_default();
     let exclude_type = exclude_type.as_str().unwrap_or_default();
+    if core == CoreDialect::ClashRs {
+        for key in ["filter", "exclude-filter", "exclude-type"] {
+            group.remove(key);
+        }
+    }
     if !all_nodes && !all_providers && filters.is_empty() && excluded.is_empty() && exclude_type.is_empty() {
         return;
     }
@@ -187,7 +194,7 @@ fn expand_group(group: &mut Mapping, names: &[&str], providers: &[&str], types: 
                 .is_some_and(|kind| exclude_type.split('|').any(|t| t.eq_ignore_ascii_case(kind)))
     });
     if members.is_empty() && !with_providers {
-        // Mihomo's COMPATIBLE is a direct connection. Clash Rust has only DIRECT for it.
+        // Mihomo falls back to COMPATIBLE, a direct connection that Clash Rust only knows as DIRECT.
         members.push(match fallback.as_str() {
             None | Some("" | "COMPATIBLE") => "DIRECT",
             Some(name) => name,
@@ -250,7 +257,6 @@ fn use_http2_transport(config: &mut Mapping) {
 }
 
 fn adapt_to_clash_rs(config: &mut Mapping) {
-    expand_group_members(config);
     // An address alone means UDP only there, and an empty one is refused. Mihomo answers DNS queries over TCP on it
     // as well, and takes an empty one for none.
     if let Some(dns) = config.get_mut("dns").and_then(Value::as_mapping_mut)
@@ -445,6 +451,30 @@ proxy-groups:
 g:
 - {type: smart, proxies: [Z, A, DIRECT], use: [first, second]}
 - {type: fallback, use: [first, second]}
+"
+            )["g"]
+        );
+    }
+
+    #[test]
+    fn meow_gets_the_nodes_of_the_profile_and_filters_those_of_providers_itself() {
+        let config = adapted(
+            "
+proxies: [{name: hk}, {name: us}]
+proxy-providers: {sub: {}}
+proxy-groups:
+- {type: select, include-all: true, filter: hk, exclude-type: Http}
+- {type: url-test, include-all-proxies: true}
+",
+            CoreDialect::Meow,
+        );
+        assert_eq!(
+            config["proxy-groups"],
+            mapping(
+                "
+g:
+- {type: select, proxies: [hk], use: [sub], filter: hk, exclude-type: Http}
+- {type: url-test, proxies: [hk, us]}
 "
             )["g"]
         );
