@@ -230,8 +230,6 @@ pub async fn clear_active_owner() -> Result<()> {
 }
 
 pub async fn restore_desired_state() -> Result<()> {
-    backup_legacy_desired_states().await;
-
     let Some(active_owner) = load_active_owner().await? else {
         info!("No active owner to restore");
         return Ok(());
@@ -305,49 +303,6 @@ fn core_path_is_unusable(error: &anyhow::Error) -> bool {
             )
         })
     })
-}
-
-async fn backup_legacy_desired_states() {
-    let paths = match service_paths() {
-        Ok(paths) => paths,
-        Err(error) => {
-            warn!("Could not locate legacy desired state for backup: {error}");
-            return;
-        }
-    };
-    let legacy_files = vec![paths.desired_state_path().to_path_buf()];
-    #[cfg(target_os = "macos")]
-    let legacy_files = legacy_files
-        .into_iter()
-        .chain([
-            std::path::PathBuf::from("/var/lib/clash-phoenix-service/desired-state.json"),
-            std::path::PathBuf::from("/var/root/.local/state/clash-phoenix-service/desired-state.json"),
-        ])
-        .collect::<Vec<_>>();
-
-    for legacy in legacy_files {
-        match backup_legacy_state_file(&legacy).await {
-            Ok(Some(backup)) => info!("Backed up legacy desired-state {:?} -> {:?}", legacy, backup),
-            Ok(None) => {}
-            Err(error) => warn!("Failed to back up legacy desired-state {:?}: {}", legacy, error),
-        }
-    }
-}
-
-async fn backup_legacy_state_file(path: &std::path::Path) -> Result<Option<std::path::PathBuf>> {
-    match tokio::fs::try_exists(path).await {
-        Ok(false) => return Ok(None),
-        Ok(true) => {}
-        Err(error) => {
-            return Err(error).with_context(|| format!("failed to inspect legacy state {path:?}"));
-        }
-    }
-
-    let backup = path.with_extension("json.legacy.bak");
-    tokio::fs::rename(path, &backup)
-        .await
-        .with_context(|| format!("failed to back up legacy state {path:?} to {backup:?}"))?;
-    Ok(Some(backup))
 }
 
 async fn update_owner_desired_state(owner_key: &str, update: impl FnOnce(&mut DesiredState)) -> Result<DesiredState> {
@@ -558,9 +513,8 @@ mod owner_tests {
         Ok(())
     }
     use super::{
-        backup_legacy_state_file, clear_active_owner, commit_active_owner_session, load_active_owner,
-        load_owner_desired_state, persist_active_owner, persist_owner_core_started, persist_owner_core_stopped,
-        write_json_atomic,
+        clear_active_owner, commit_active_owner_session, load_active_owner, load_owner_desired_state,
+        persist_active_owner, persist_owner_core_started, persist_owner_core_stopped, write_json_atomic,
     };
     use crate::core::auth::AuthenticatedOwner;
     use crate::{ClashConfig, CoreConfig, OwnerIdentity};
@@ -799,22 +753,6 @@ mod owner_tests {
         assert!(live.core_should_be_running);
         assert!(live.persistence_error.is_some());
         std::fs::remove_dir_all(owner_root)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn legacy_global_state_is_backed_up_without_becoming_owner_state() -> anyhow::Result<()> {
-        let root = std::env::temp_dir().join(format!("legacy-desired-state-backup-{}", std::process::id()));
-        let legacy = root.join("desired-state.json");
-        let backup = root.join("desired-state.json.legacy.bak");
-        std::fs::create_dir_all(&root)?;
-        std::fs::write(&legacy, br#"{"core_should_be_running":true}"#)?;
-
-        backup_legacy_state_file(&legacy).await?;
-
-        assert!(!legacy.exists());
-        assert_eq!(std::fs::read(&backup)?, br#"{"core_should_be_running":true}"#);
-        std::fs::remove_dir_all(root)?;
         Ok(())
     }
 }

@@ -606,7 +606,7 @@ fn xml_escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::render_macos_info_plist;
-    use crate::config::{DesktopManifest, ServiceDependency};
+    use crate::config::DesktopManifest;
 
     #[test]
     fn renders_macos_info_plist_with_schemes_and_merged_entries() {
@@ -616,13 +616,12 @@ mod tests {
             description: "Clash Phoenix".to_owned(),
             license: Some("GPL-3.0-only".to_owned()),
             bundle_identifier: "io.github.georg1ewifey.clash-phoenix".to_owned(),
-            service_dependency: ServiceDependency::Version("2.8.2".to_owned()),
         };
         let merge = concat!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
             "<plist version=\"1.0\"><dict>\n",
             "  <key>AssociatedBundleIdentifiers</key>\n",
-            "  <array><string>io.github.clash-verge-rev.clash-verge-rev.service</string></array>\n",
+            "  <array><string>io.github.georg1ewifey.clash-phoenix.service</string></array>\n",
             "</dict></plist>\n",
         );
 
@@ -633,6 +632,6 @@ mod tests {
         assert!(plist.contains("<string>clash</string>"));
         assert!(plist.contains("<string>clash-phoenix</string>"));
         assert!(plist.contains("<key>AssociatedBundleIdentifiers</key>"));
-        assert!(plist.contains("io.github.clash-verge-rev.clash-verge-rev.service"));
+        assert!(plist.contains("io.github.georg1ewifey.clash-phoenix.service"));
     }
 }

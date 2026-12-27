@@ -3,6 +3,8 @@ fn main() {
     panic!("This program is not intended to run on this platform.");
 }
 
+#[path = "installer/migration.rs"]
+mod migration;
 #[cfg(all(target_os = "linux", not(test)))]
 #[path = "installer/selinux.rs"]
 mod selinux;
@@ -240,6 +242,8 @@ struct InstallOptions {
     install_service: bool,
     #[cfg(windows)]
     ensure_service: bool,
+    #[cfg(windows)]
+    upgrade_service: bool,
     cores: Vec<CoreInstallRequest>,
     debug: bool,
 }
@@ -249,6 +253,8 @@ fn parse_install_arguments(arguments: impl Iterator<Item = std::ffi::OsString>) 
     let mut install_service = false;
     #[cfg(windows)]
     let mut ensure_service = false;
+    #[cfg(windows)]
+    let mut upgrade_service = false;
     let mut debug = false;
     let mut arguments = arguments;
     while let Some(argument) = arguments.next() {
@@ -284,16 +290,30 @@ fn parse_install_arguments(arguments: impl Iterator<Item = std::ffi::OsString>) 
             }
             #[cfg(not(windows))]
             bail!("--ensure-service is only supported on Windows");
+        } else if argument == "--upgrade-service" {
+            #[cfg(windows)]
+            {
+                upgrade_service = true;
+                install_service = true;
+            }
+            #[cfg(not(windows))]
+            bail!("--upgrade-service is only supported on Windows");
         } else if argument == "--debug" {
             debug = true;
         } else {
             bail!("unknown installer argument: {argument:?}");
         }
     }
+    #[cfg(windows)]
+    if ensure_service && upgrade_service {
+        bail!("--ensure-service cannot be combined with --upgrade-service");
+    }
     Ok(InstallOptions {
         install_service: install_service || requested.is_empty(),
         #[cfg(windows)]
         ensure_service,
+        #[cfg(windows)]
+        upgrade_service,
         cores: requested,
         debug,
     })
@@ -630,13 +650,13 @@ fn classify_launchd_service_probe(exit_code: Option<i32>, diagnostic: &str) -> R
 }
 
 #[cfg(target_os = "macos")]
-fn probe_launchd_service(debug: bool) -> Result<LaunchdInstallPlan, Error> {
+fn probe_launchd_service(target: &str, debug: bool) -> Result<LaunchdInstallPlan, Error> {
     if debug {
-        println!("Executing: launchctl print {}", launchd_service_target());
+        println!("Executing: launchctl print {target}");
     }
 
     let output = std::process::Command::new("launchctl")
-        .args(["print", &launchd_service_target()])
+        .args(["print", target])
         .output()
         .map_err(|e| anyhow::anyhow!("Failed to probe launchd service: {}", e))?;
     let diagnostic = format!(
@@ -750,7 +770,7 @@ fn main() -> Result<(), Error> {
     }
     let group_name = resolve_service_group_name()?;
     let debug = options.debug;
-    let launchd_install_plan = probe_launchd_service(debug)?;
+    let launchd_install_plan = probe_launchd_service(&launchd_service_target(), debug)?;
     let service_binary_path = bundled_service_binary()?;
 
     let bundle_path =
@@ -812,7 +832,7 @@ fn main() -> Result<(), Error> {
     run_command("launchctl", &["bootstrap", "system", &plist_path], debug)?;
     run_command("launchctl", &["start", phoenix_service::MACOS_SERVICE_ID], debug)?;
     wait_for_service_ready()?;
-
+    migration::retire_shared_service();
     Ok(())
 }
 
@@ -853,6 +873,7 @@ fn main() -> Result<(), Error> {
     if openrc {
         install_openrc_service(&target, &group, debug)?;
         wait_for_service_ready()?;
+        migration::retire_shared_service();
         return Ok(());
     }
 
@@ -876,7 +897,7 @@ fn main() -> Result<(), Error> {
     run_command("systemctl", &["enable", &unit_name], debug)?;
     run_command("systemctl", &["start", &unit_name], debug)?;
     wait_for_service_ready()?;
-
+    migration::retire_shared_service();
     Ok(())
 }
 
@@ -918,7 +939,6 @@ fn main() -> anyhow::Result<()> {
         service_manager::{ServiceManager, ServiceManagerAccess},
     };
     use std::ffi::{OsStr, OsString};
-    use std::{thread, time::Duration};
 
     if phoenix_service::management::prepare_install_if_requested()? {
         return Ok(());
@@ -927,6 +947,14 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     let mut options = parse_install_arguments(std::env::args_os().skip(1))?;
+    let (start_type, running) = if options.upgrade_service {
+        let Some(settings) = migration::upgrade_settings()? else {
+            return Ok(());
+        };
+        settings
+    } else {
+        (ServiceStartType::AutoStart, true)
+    };
     let _gate = enter_repair_gate()?;
     prepare_requested_cores(&mut options.cores)?;
     if !options.install_service {
@@ -945,11 +973,17 @@ fn main() -> anyhow::Result<()> {
 
     let manager_access = ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE;
     let service_manager = ServiceManager::local_computer(None::<&str>, manager_access)?;
-    let service_info = ServiceInfo {
+    let mut service_info = ServiceInfo {
         name: OsString::from(phoenix_service::WINDOWS_SERVICE_NAME),
         display_name: OsString::from(phoenix_service::SERVICE_DISPLAY_NAME),
         service_type: ServiceType::OWN_PROCESS,
-        start_type: ServiceStartType::AutoStart,
+        // A running service may have been disabled since it started. Restore
+        // that setting immediately after SCM accepts the start request.
+        start_type: if running && start_type == ServiceStartType::Disabled {
+            ServiceStartType::OnDemand
+        } else {
+            start_type
+        },
         error_control: ServiceErrorControl::Normal,
         executable_path: target.clone(),
         launch_arguments: vec![],
@@ -963,9 +997,8 @@ fn main() -> anyhow::Result<()> {
         | ServiceAccess::START
         | ServiceAccess::STOP
         | ServiceAccess::CHANGE_CONFIG;
-    match service_manager.open_service(phoenix_service::WINDOWS_SERVICE_NAME, service_access) {
+    let existing = match service_manager.open_service(phoenix_service::WINDOWS_SERVICE_NAME, service_access) {
         Ok(service) => {
-            const ERROR_SERVICE_NOT_ACTIVE: i32 = 1062;
             let status = service.query_status()?;
             if options.ensure_service
                 && status.current_state == ServiceState::Stopped
@@ -985,55 +1018,67 @@ fn main() -> anyhow::Result<()> {
                 service.start(&Vec::<&OsStr>::new())?;
                 wait_for_service_ready()?;
                 remove_ordinary_file_if_exists(&staged)?;
+                migration::retire_shared_service();
                 return Ok(());
             }
-            if status.current_state != ServiceState::Stopped {
-                if let Err(error) = service.stop()
-                    && !matches!(
-                        &error,
-                        WindowsServiceError::Winapi(error)
-                            if error.raw_os_error() == Some(ERROR_SERVICE_NOT_ACTIVE)
-                    )
-                {
-                    return Err(error.into());
-                }
-                for _ in 0..200 {
-                    if service.query_status()?.current_state == ServiceState::Stopped {
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(100));
-                }
-                if service.query_status()?.current_state != ServiceState::Stopped {
-                    bail!("timed out waiting for service to stop before replacement");
-                }
-            }
-
-            // Staged where the service is already down, so a core it was running no longer holds
-            // its file open.
-            shared::repair_active_owner_state()?;
-            install_service_cores(&options.cores)?;
-            publish_staged_binary(&staged, &target)?;
-            service.change_config(&service_info)?;
-            configure_windows_service_recovery(&service)?;
-            service.start(&Vec::<&OsStr>::new())?;
-            wait_for_service_ready()?;
-            return Ok(());
+            stop_windows_service(&service)?;
+            Some(service)
         }
-        Err(WindowsServiceError::Winapi(error)) if error.raw_os_error() == Some(1060) => {}
+        Err(WindowsServiceError::Winapi(error)) if error.raw_os_error() == Some(1060) => None,
         Err(error) => return Err(error.into()),
-    }
+    };
 
     shared::repair_active_owner_state()?;
     install_service_cores(&options.cores)?;
     publish_staged_binary(&staged, &target)?;
-    let start_access = ServiceAccess::CHANGE_CONFIG | ServiceAccess::START;
-    let service = service_manager.create_service(&service_info, start_access)?;
-
-    service.set_description("Clash Phoenix Service helps to launch Clash Core")?;
+    let service = if let Some(service) = existing {
+        service.change_config(&service_info)?;
+        service
+    } else {
+        let start_access = ServiceAccess::CHANGE_CONFIG | ServiceAccess::START;
+        let service = service_manager.create_service(&service_info, start_access)?;
+        service.set_description("Clash Phoenix Service helps to launch Clash Core")?;
+        service
+    };
     configure_windows_service_recovery(&service)?;
-    service.start(&Vec::<&OsStr>::new())?;
-    wait_for_service_ready()?;
+    if running {
+        let started = service.start(&Vec::<&OsStr>::new());
+        if service_info.start_type != start_type {
+            service_info.start_type = start_type;
+            service.change_config(&service_info)?;
+        }
+        started?;
+        wait_for_service_ready()?;
+    }
+    migration::retire_shared_service();
+    Ok(())
+}
 
+#[cfg(windows)]
+fn stop_windows_service(service: &platform_lib::service::Service) -> anyhow::Result<()> {
+    use platform_lib::{Error as WindowsServiceError, service::ServiceState};
+    use std::thread;
+    const ERROR_SERVICE_NOT_ACTIVE: i32 = 1062;
+    if service.query_status()?.current_state != ServiceState::Stopped {
+        if let Err(error) = service.stop()
+            && !matches!(
+                &error,
+                WindowsServiceError::Winapi(error)
+                    if error.raw_os_error() == Some(ERROR_SERVICE_NOT_ACTIVE)
+            )
+        {
+            return Err(error.into());
+        }
+        for _ in 0..200 {
+            if service.query_status()?.current_state == ServiceState::Stopped {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        if service.query_status()?.current_state != ServiceState::Stopped {
+            bail!("timed out waiting for service to stop before replacement");
+        }
+    }
     Ok(())
 }
 
@@ -1314,6 +1359,25 @@ mod core_install_argument_tests {
             "explicit cores must not turn combined installation into a core-only update"
         );
         assert_eq!(options.cores.len(), 1);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn nsis_upgrade_preserves_service_settings_even_with_an_explicit_core() -> anyhow::Result<()> {
+        let options = parse_install_arguments(
+            [
+                "--upgrade-service",
+                "--install-core",
+                "phoenix-mihomo.exe",
+                "--sha256",
+                &"ab".repeat(32),
+            ]
+            .into_iter()
+            .map(OsString::from),
+        )?;
+        assert!(options.install_service && options.upgrade_service && !options.ensure_service);
+        assert!(parse(&["--upgrade-service", "--ensure-service"]).is_err());
         Ok(())
     }
 

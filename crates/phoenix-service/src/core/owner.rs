@@ -18,35 +18,12 @@ const OWNER_REACQUIRE_DELAY: Duration = Duration::from_millis(100);
 
 pub struct ServiceOwnerGuard {
     _file: File,
-    #[cfg(windows)]
-    legacy_pid_file: std::path::PathBuf,
 }
 
 impl ServiceOwnerGuard {
-    fn new(mut file: File, paths: ServicePaths) -> Result<Self> {
-        let pid = std::process::id();
-        write_owner_metadata(&mut file, pid)?;
-        // Unix rollback can read lock metadata; old Windows readers cannot read the locked range.
-        #[cfg(unix)]
-        if let Err(error) = std::fs::remove_file(paths.pid_file_path())
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            warn!("Failed to retire legacy owner PID file: {error}");
-        }
-        #[cfg(windows)]
-        std::fs::write(paths.pid_file_path(), pid.to_string())?;
-        Ok(Self {
-            _file: file,
-            #[cfg(windows)]
-            legacy_pid_file: paths.pid_file_path().to_path_buf(),
-        })
-    }
-}
-
-#[cfg(windows)]
-impl Drop for ServiceOwnerGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.legacy_pid_file);
+    fn new(mut file: File) -> Result<Self> {
+        write_owner_metadata(&mut file, std::process::id())?;
+        Ok(Self { _file: file })
     }
 }
 
@@ -124,7 +101,7 @@ fn try_acquire_owner_once(paths: &ServicePaths) -> Result<Option<ServiceOwnerGua
         let result = unsafe { platform_lib::flock(file.as_raw_fd(), platform_lib::LOCK_EX | platform_lib::LOCK_NB) };
 
         if result == 0 {
-            return ServiceOwnerGuard::new(file, paths.clone()).map(Some);
+            return ServiceOwnerGuard::new(file).map(Some);
         }
 
         let error = std::io::Error::last_os_error();
@@ -159,7 +136,7 @@ fn try_acquire_owner_once(paths: &ServicePaths) -> Result<Option<ServiceOwnerGua
                 .with_context(|| format!("failed to lock {:?}", paths.owner_lock_path()));
         }
 
-        ServiceOwnerGuard::new(file, paths.clone()).map(Some)
+        ServiceOwnerGuard::new(file).map(Some)
     }
 }
 
@@ -177,7 +154,7 @@ fn write_owner_metadata(file: &mut File, pid: u32) -> Result<()> {
 #[derive(Debug, PartialEq, Eq)]
 struct OwnerMetadata {
     pid: u32,
-    identity: Option<ProcessIdentity>,
+    identity: ProcessIdentity,
 }
 
 fn read_owner_metadata(path: &Path) -> Option<OwnerMetadata> {
@@ -199,9 +176,7 @@ fn read_owner_metadata(path: &Path) -> Option<OwnerMetadata> {
     let identity = content
         .lines()
         .find_map(|line| line.strip_prefix("identity="))
-        .map(serde_json::from_str)
-        .transpose()
-        .ok()?;
+        .and_then(|value| serde_json::from_str(value).ok())?;
     Some(OwnerMetadata { pid, identity })
 }
 
@@ -215,7 +190,7 @@ fn read_locked_owner_metadata(file: &File) -> Option<String> {
     if len == 0 || len > 16 * 1024 {
         return None;
     }
-    // LockFile's byte-range exclusion permits mapped reads, including old helpers' full-range lock.
+    // LockFile's byte-range exclusion permits mapped reads.
     let mapping = unsafe {
         CreateFileMappingW(
             file.as_raw_handle(),
@@ -242,18 +217,10 @@ fn read_locked_owner_metadata(file: &File) -> Option<String> {
 }
 
 fn verify_owner_identity(owner: &OwnerMetadata, captured: &ProcessIdentity) -> Result<()> {
-    if let Some(recorded) = &owner.identity {
-        anyhow::ensure!(
-            recorded == captured,
-            "owner PID start identity does not match lock metadata"
-        );
-    } else {
-        let helper = std::env::current_exe()?.canonicalize()?;
-        anyhow::ensure!(
-            Path::new(&captured.executable) == helper,
-            "legacy owner PID does not name this helper executable; refusing unsafe lock takeover"
-        );
-    }
+    anyhow::ensure!(
+        &owner.identity == captured,
+        "owner PID start identity does not match lock metadata"
+    );
     anyhow::ensure!(
         process_identity(owner.pid)?.as_ref() == Some(captured),
         "service owner identity changed during health checks"
@@ -314,7 +281,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn metadata_remains_readable_under_the_legacy_full_range_lock() -> Result<()> {
+    fn locked_metadata_requires_a_process_identity() -> Result<()> {
         use std::os::windows::io::AsRawHandle as _;
         let path = std::env::temp_dir().join(format!("service-owner-mapping-{}", std::process::id()));
         let mut file = OpenOptions::new().create_new(true).read(true).write(true).open(&path)?;
@@ -326,12 +293,10 @@ mod tests {
         );
         writeln!(file, "pid={}\nversion=2.7.7", std::process::id())?;
         file.flush()?;
-        let legacy = read_owner_metadata(&path).context("legacy locked metadata was unreadable")?;
-        assert_eq!(legacy.pid, std::process::id());
-        assert_eq!(legacy.identity, None);
+        assert!(read_owner_metadata(&path).is_none());
         write_owner_metadata(&mut file, std::process::id())?;
         let current = read_owner_metadata(&path).context("current locked metadata was unreadable")?;
-        assert_eq!(current.identity, process_identity(std::process::id())?);
+        assert_eq!(Some(current.identity), process_identity(std::process::id())?);
         drop(file);
         std::fs::remove_file(path)?;
         Ok(())
@@ -343,22 +308,17 @@ mod tests {
         let identity = process_identity(pid)?.context("no test process identity")?;
         let mut stale = identity.clone();
         stale.started_at = stale.started_at.wrapping_add(1);
+        assert!(verify_owner_identity(&OwnerMetadata { pid, identity: stale }, &identity).is_err());
         assert!(
             verify_owner_identity(
                 &OwnerMetadata {
                     pid,
-                    identity: Some(stale)
+                    identity: identity.clone()
                 },
                 &identity
             )
-            .is_err()
+            .is_ok()
         );
-        let foreign = ProcessIdentity {
-            executable: "/unrelated/fixture".into(),
-            ..identity.clone()
-        };
-        assert!(verify_owner_identity(&OwnerMetadata { pid, identity: None }, &foreign).is_err());
-        assert!(verify_owner_identity(&OwnerMetadata { pid, identity: None }, &identity).is_ok());
         Ok(())
     }
 }

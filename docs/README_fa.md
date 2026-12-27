@@ -46,7 +46,7 @@ Clash Phoenix یک کلاینت دسکتاپ بومی برای Mihomo است ک�
 
 برنامه روزی یک بار دنبال آپدیت می‌گردد، در پس‌زمینه دانلودش می‌کند و وقتی آمادهٔ نصب شد دکمه‌ای در نوار کناری نشان می‌دهد. اگر نخواستید می‌توانید از بخش تنظیمات خاموشش کنید. نسخهٔ لینوکس داخل ماشین مجازی زیر Sway روی Wayland بومی تست شده است؛ Hyprland و macOS هنوز به‌صورت دستی تست نشده‌اند.
 
-قبل از روشن کردن پراکسی سیستم یا TUN، هر مدیر پراکسی دیگری را ببندید؛ وگرنه سر پورت‌ها، DNS، رابط TUN و سرویس با هم تداخل پیدا می‌کنند. برنامهٔ Phoenix پوشهٔ کانفیگ جداگانهٔ خودش را دارد (`io.github.georg1ewifey.clash-phoenix`) و کاری به کانفیگ Verge شما ندارد. در اولین اجرا پیشنهاد می‌دهد اشتراک‌ها و تنظیمات Clash Verge شما را کپی کند. این کار را بعداً هم از مسیر تنظیمات ← تنظیمات پیشرفته Phoenix می‌توانید انجام دهید.
+Phoenix سرویس و هستهٔ مستقل خودش را دارد. اگر هم‌زمان از Clash Verge هم استفاده می‌کنید، پورت‌های متفاوتی انتخاب کنید و مدیریت پراکسی سیستم، DNS و TUN را فقط به یکی از این دو برنامه بسپارید. برنامهٔ Phoenix پوشهٔ کانفیگ جداگانهٔ خودش را دارد (`io.github.georg1ewifey.clash-phoenix`) و کاری به کانفیگ Verge شما ندارد. در اولین اجرا پیشنهاد می‌دهد اشتراک‌ها و تنظیمات Clash Verge شما را کپی کند. این کار را بعداً هم از مسیر تنظیمات ← تنظیمات پیشرفته Phoenix می‌توانید انجام دهید.
 
 ## میان‌برها
 
@@ -79,6 +79,6 @@ cargo xtask package
 
 ## منابع و قدردانی
 
-شروع‌شده از [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) در کامیت [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). از [Mihomo](https://github.com/MetaCubeX/mihomo)، [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)، [GPUI](https://github.com/zed-industries/gpui)، [GPUI Component](https://github.com/longbridge/gpui-component) و [Maple Mono](https://github.com/subframe7536/maple-font) استفاده می‌کند. تم‌های داخلی از پالت رنگ [Rosé Pine](https://rosepinetheme.com/en/palette/) و چند پالت دیگر استفاده می‌کنند. همهٔ منابع، همراه با متن کامل مجوزها و قدردانی‌ها، در [docs/NOTICE.md](NOTICE.md) آمده‌اند.
+شروع‌شده از [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) در کامیت [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). از [Mihomo](https://github.com/MetaCubeX/mihomo)، [phoenix-service](../crates/phoenix-service)، [GPUI](https://github.com/zed-industries/gpui)، [GPUI Component](https://github.com/longbridge/gpui-component) و [Maple Mono](https://github.com/subframe7536/maple-font) استفاده می‌کند. تم‌های داخلی از پالت رنگ [Rosé Pine](https://rosepinetheme.com/en/palette/) و چند پالت دیگر استفاده می‌کنند. همهٔ منابع، همراه با متن کامل مجوزها و قدردانی‌ها، در [docs/NOTICE.md](NOTICE.md) آمده‌اند.
 
 [حریم خصوصی](../PRIVACY.md) · [مشارکت](../CONTRIBUTING.md) · [تغییرات](../Changelog.md) · [GPL-3.0](../LICENSE)

@@ -46,7 +46,7 @@ Descarga una compilación desde [Releases](https://github.com/luminebitten/clash
 
 La app busca actualizaciones una vez al día, las descarga en segundo plano y muestra un botón en la barra lateral cuando hay una lista para instalar. Puedes desactivarlo en Ajustes. Linux se probó en una máquina virtual con Sway en Wayland nativo. Hyprland y macOS no se han probado a mano.
 
-Cierra cualquier otro gestor de proxies antes de activar el proxy del sistema o TUN, o se pelearán por los puertos, el DNS, TUN y el servicio. Phoenix usa su propio directorio de configuración (`io.github.georg1ewifey.clash-phoenix`) y no toca el de Verge. En el primer inicio ofrece copiar las suscripciones y los ajustes de Clash Verge. También puedes hacerlo después en Ajustes > Ajustes avanzados de Phoenix.
+Phoenix tiene su propio servicio y núcleo. Si también usas Clash Verge, elige puertos distintos y deja que una sola aplicación gestione el proxy del sistema, el DNS y TUN. Phoenix usa su propio directorio de configuración (`io.github.georg1ewifey.clash-phoenix`) y no toca el de Verge. En el primer inicio ofrece copiar las suscripciones y los ajustes de Clash Verge. También puedes hacerlo después en Ajustes > Ajustes avanzados de Phoenix.
 
 ## Atajos
 
@@ -79,6 +79,6 @@ Al subir una etiqueta de versión, GitHub Actions compila y publica todos los de
 
 ## Créditos
 
-Partió de [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) en el commit [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Usa [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) y [Maple Mono](https://github.com/subframe7536/maple-font). Los temas integrados usan la paleta de [Rosé Pine](https://rosepinetheme.com/en/palette/) y otras. Todas las fuentes, con sus licencias y atribuciones completas, están en [docs/NOTICE.md](NOTICE.md).
+Partió de [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) en el commit [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Usa [Mihomo](https://github.com/MetaCubeX/mihomo), [phoenix-service](../crates/phoenix-service), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) y [Maple Mono](https://github.com/subframe7536/maple-font). Los temas integrados usan la paleta de [Rosé Pine](https://rosepinetheme.com/en/palette/) y otras. Todas las fuentes, con sus licencias y atribuciones completas, están en [docs/NOTICE.md](NOTICE.md).
 
 [Privacidad](../PRIVACY.md) · [Contribuir](../CONTRIBUTING.md) · [Cambios](../Changelog.md) · [GPL-3.0](../LICENSE)

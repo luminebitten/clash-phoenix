@@ -51,8 +51,9 @@ cargo build --locked -p clash-phoenix
 cargo run --locked -p clash-phoenix
 ```
 
-`prepare` stages the latest stable Mihomo core, service helpers and resources in the
-target directory. Repeat with `--release` before a release build. Pass the same explicit
+`prepare` builds the three service executables in `target/bundled-service` and
+stages them with the latest stable Mihomo core and resources. Repeat with
+`--release` before a release build. Pass the same explicit
 `--target TRIPLE` to preparation, build and packaging when targeting another platform.
 Omit `--target` consistently for the host's normal output folder.
 
@@ -85,8 +86,14 @@ changes, a package name, a base/head pair or the entire workspace.
 | Lint | `cargo clippy --workspace --locked --all-targets -- -D warnings` |
 | Cross-target verification | `cargo xtask check cross --target TRIPLE` |
 
-Pull requests and CI lint the macOS code from a Linux runner. `MACOS_RUNNER` is
-reserved for macOS packaging builds rather than lint/test runs.
+CI cross-lints macOS code from Linux. Changes to `phoenix-service` also run native
+tests on Windows, Linux and macOS. `MACOS_RUNNER` is reserved for packaging.
+
+For service fixes, compare upstream changes since the [imported revision](docs/NOTICE.md#runtime-components)
+and port the relevant code and tests into `crates/phoenix-service`. Preserve Phoenix's
+service and core identities, IPC paths and upgrade logic. Run
+`cargo xtask check crate phoenix-service` to lint both the shipped and test builds
+and exercise the isolated test service.
 
 Changes to the UI test entry also need a build with `--features ui-test`.
 For changes to the frame sampler, check `--features frame-metrics`. Test compact

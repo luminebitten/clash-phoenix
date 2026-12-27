@@ -46,7 +46,7 @@ Clash Phoenix — нативный десктопный клиент для Miho
 
 Приложение раз в сутки проверяет обновления, скачивает их в фоне и показывает кнопку в боковой панели, когда всё готово к установке. Отключить это можно в Настройках. Linux проверялся в виртуалке под Sway на нативном Wayland. Hyprland и macOS вручную не тестировались.
 
-Перед включением системного прокси или TUN закройте любые другие прокси-клиенты, иначе они начнут делить порты, DNS, TUN и службу. Phoenix хранит конфиг в собственной папке (`io.github.georg1ewifey.clash-phoenix`) и не трогает настройки Verge. При первом запуске он предложит скопировать подписки и настройки из Clash Verge. То же можно сделать позже в разделе Настройки > Расширенные настройки Phoenix.
+У Phoenix свои служба и ядро. Если вы одновременно запускаете Clash Verge, выберите разные порты и поручите управление системным прокси, DNS и TUN только одному приложению. Phoenix хранит конфиг в собственной папке (`io.github.georg1ewifey.clash-phoenix`) и не трогает настройки Verge. При первом запуске он предложит скопировать подписки и настройки из Clash Verge. То же можно сделать позже в разделе Настройки > Расширенные настройки Phoenix.
 
 ## Горячие клавиши
 
@@ -79,6 +79,6 @@ cargo xtask package
 
 ## Благодарности
 
-Начат на основе [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) от коммита [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Используются [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) и [Maple Mono](https://github.com/subframe7536/maple-font). Встроенные темы используют палитру [Rosé Pine](https://rosepinetheme.com/en/palette/) и другие. Все источники с полными лицензиями и указанием авторов перечислены в [docs/NOTICE.md](NOTICE.md).
+Начат на основе [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) от коммита [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Используются [Mihomo](https://github.com/MetaCubeX/mihomo), [phoenix-service](../crates/phoenix-service), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) и [Maple Mono](https://github.com/subframe7536/maple-font). Встроенные темы используют палитру [Rosé Pine](https://rosepinetheme.com/en/palette/) и другие. Все источники с полными лицензиями и указанием авторов перечислены в [docs/NOTICE.md](NOTICE.md).
 
 [Конфиденциальность](../PRIVACY.md) · [Участие в разработке](../CONTRIBUTING.md) · [Изменения](../Changelog.md) · [GPL-3.0](../LICENSE)

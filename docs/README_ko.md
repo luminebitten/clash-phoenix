@@ -46,7 +46,7 @@ v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri �
 
 앱은 하루에 한 번 업데이트를 확인해 백그라운드에서 내려받고, 설치할 준비가 되면 사이드바에 버튼을 띄워요. 원치 않으면 설정에서 끌 수 있어요. Linux는 VM의 네이티브 Wayland 위 Sway 환경에서 테스트했어요. Hyprland와 macOS는 아직 직접 테스트하지 않았어요.
 
-시스템 프록시나 TUN을 켜기 전에 다른 프록시 클라이언트는 모두 종료하세요. 안 그러면 포트, DNS, TUN, 서비스를 두고 서로 충돌해요. Phoenix는 자체 설정 디렉터리(`io.github.georg1ewifey.clash-phoenix`)를 쓰고 기존 Verge 설정은 건드리지 않아요. 처음 실행할 때 Clash Verge의 구독과 설정을 복사할지 물어봐요. 나중에 설정 > Phoenix 고급 설정에서도 할 수 있어요.
+Phoenix는 자체 서비스와 코어를 사용해요. Clash Verge와 함께 실행할 때는 서로 다른 포트를 쓰고 시스템 프록시, DNS, TUN은 한 앱에서만 관리하세요. Phoenix는 자체 설정 디렉터리(`io.github.georg1ewifey.clash-phoenix`)를 쓰고 기존 Verge 설정은 건드리지 않아요. 처음 실행할 때 Clash Verge의 구독과 설정을 복사할지 물어봐요. 나중에 설정 > Phoenix 고급 설정에서도 할 수 있어요.
 
 ## 단축키
 
@@ -79,6 +79,6 @@ cargo xtask package
 
 ## 크레딧
 
-[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)의 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)에서 출발했어요. [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Maple Mono](https://github.com/subframe7536/maple-font)를 사용해요. 기본 테마는 [Rosé Pine](https://rosepinetheme.com/en/palette/) 등의 팔레트를 써요. 모든 출처와 전체 라이선스 및 저작권 표시는 [docs/NOTICE.md](NOTICE.md)에 있어요.
+[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)의 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)에서 출발했어요. [Mihomo](https://github.com/MetaCubeX/mihomo), [phoenix-service](../crates/phoenix-service), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Maple Mono](https://github.com/subframe7536/maple-font)를 사용해요. 기본 테마는 [Rosé Pine](https://rosepinetheme.com/en/palette/) 등의 팔레트를 써요. 모든 출처와 전체 라이선스 및 저작권 표시는 [docs/NOTICE.md](NOTICE.md)에 있어요.
 
 [개인정보 처리방침](../PRIVACY.md) · [기여하기](../CONTRIBUTING.md) · [변경 이력](../Changelog.md) · [GPL-3.0](../LICENSE)

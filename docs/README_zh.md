@@ -46,7 +46,7 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是�
 
 应用每天检查一次更新，后台下好之后，有新版本可装时会在侧边栏显示一个按钮，不想自动检查可以在「设置」里关掉。Linux 只在虚拟机里的原生 Wayland + Sway 下测过；Hyprland 和 macOS 还没手动测过。
 
-开系统代理或 TUN 之前，先把别的代理工具退掉，不然会抢端口、DNS、TUN 和系统服务。Phoenix 用自己的配置目录（`io.github.georg1ewifey.clash-phoenix`），不会动你原来的 Verge 配置。首次启动时会提示你把 Clash Verge 的订阅和设置复制过来。之后也可以在「设置」>「Phoenix 高级设置」里操作。
+Phoenix 有独立的系统服务和内核。与 Clash Verge 同时运行时，请使用不同的端口，并且只让一个应用管理系统代理、DNS 和 TUN。Phoenix 用自己的配置目录（`io.github.georg1ewifey.clash-phoenix`），不会动你原来的 Verge 配置。首次启动时会提示你把 Clash Verge 的订阅和设置复制过来。之后也可以在「设置」>「Phoenix 高级设置」里操作。
 
 ## 快捷键
 
@@ -79,6 +79,6 @@ cargo xtask package
 
 ## 致谢
 
-起步于 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) 的 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)。用到了 [Mihomo](https://github.com/MetaCubeX/mihomo)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component) 和 [Maple Mono](https://github.com/subframe7536/maple-font)。内置主题使用了 [Rosé Pine](https://rosepinetheme.com/en/palette/) 等配色。所有来源以及完整的许可和署名说明见 [docs/NOTICE.md](NOTICE.md)。
+起步于 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) 的 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)。用到了 [Mihomo](https://github.com/MetaCubeX/mihomo)、[phoenix-service](../crates/phoenix-service)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component) 和 [Maple Mono](https://github.com/subframe7536/maple-font)。内置主题使用了 [Rosé Pine](https://rosepinetheme.com/en/palette/) 等配色。所有来源以及完整的许可和署名说明见 [docs/NOTICE.md](NOTICE.md)。
 
 [隐私说明](../PRIVACY.md) · [参与贡献](../CONTRIBUTING.md) · [更新日志](../Changelog.md) · [GPL-3.0](../LICENSE)

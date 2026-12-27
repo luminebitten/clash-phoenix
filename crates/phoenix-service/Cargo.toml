@@ -64,7 +64,8 @@ standalone = [
     "response",
     "dep:platform_lib",
     "dep:nix",
-    "dep:windows-sys",
+    "dep:url",
+    "dep:sysproxy",
 ]
 client = [
     "kode-bridge/client",
@@ -75,13 +76,11 @@ client = [
     "serde_json",
     "response",
     "dep:platform_lib",
-    "dep:windows-sys",
 ]
 response = []
 test = [
     "anyhow",
     "dep:platform_lib",
-    "dep:windows-sys",
 ]
 default = []
 
@@ -111,10 +110,10 @@ tracing-estuary = { workspace = true, optional = true }
 flexi_logger = { version = "0.32", optional = true }
 log = { version = "0.4.28", optional = true }
 parking_lot = { workspace = true, optional = true }
-url = "2.5"
+url = { version = "2.5", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-sysproxy = { git = "https://github.com/clash-verge-rev/sysproxy-rs.git", rev = "2c9d0a538052aac6e44ad413156a6e848da262b9", version = "0.7.2", default-features = false, features = ["serde"] }
+sysproxy = { optional = true, git = "https://github.com/clash-verge-rev/sysproxy-rs.git", rev = "2c9d0a538052aac6e44ad413156a6e848da262b9", version = "0.7.2", default-features = false, features = ["serde"] }
 
 [target.'cfg(unix)'.dependencies]
 platform_lib = { package = "libc", version = "0.2", optional = true }
@@ -122,7 +121,8 @@ nix = { version = "0.32", features = ["user"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 platform_lib = { package = "windows-service", version = "0.8", optional = true }
-windows-sys = { version = "0.61.2", optional = true, features = [
+# ServicePaths resolves ProgramData even with default features.
+windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",

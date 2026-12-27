@@ -16,9 +16,7 @@ pub struct ServicePaths {
     persistent_state_dir: PathBuf,
     ipc_path: PathBuf,
     owner_lock_path: PathBuf,
-    pid_file_path: PathBuf,
     core_runtime_path: PathBuf,
-    desired_state_path: PathBuf,
 }
 
 #[derive(Debug, Clone)]
@@ -43,16 +41,8 @@ impl ServicePaths {
         &self.owner_lock_path
     }
 
-    pub fn pid_file_path(&self) -> &Path {
-        &self.pid_file_path
-    }
-
     pub fn core_runtime_path(&self) -> &Path {
         &self.core_runtime_path
-    }
-
-    pub fn desired_state_path(&self) -> &Path {
-        &self.desired_state_path
     }
 
     pub fn install_dir(&self) -> PathBuf {
@@ -114,11 +104,9 @@ pub fn service_paths() -> std::io::Result<ServicePaths> {
     #[cfg(windows)]
     let runtime_dir = persistent_state_dir.join("runtime");
     Ok(ServicePaths {
-        desired_state_path: persistent_state_dir.join("desired-state.json"),
         persistent_state_dir,
         ipc_path: PathBuf::from(crate::IPC_PATH),
         owner_lock_path: runtime_dir.join(format!("{}.owner.lock", crate::SERVICE_SLUG)),
-        pid_file_path: runtime_dir.join(format!("{}.pid", crate::SERVICE_SLUG)),
         core_runtime_path: runtime_dir.join(format!("{}.core.json", crate::SERVICE_SLUG)),
         runtime_dir,
     })
@@ -223,11 +211,7 @@ pub fn mihomo_ipc_path(identity: &OwnerIdentity) -> String {
         OwnerIdentity::Unix { uid: _uid, .. } => {
             #[cfg(windows)]
             {
-                let channel_id = if cfg!(feature = "test") {
-                    "test"
-                } else {
-                    crate::CHANNEL_IDENTITY.id
-                };
+                let channel_id = crate::CHANNEL_IDENTITY.id;
                 format!(r"\\.\pipe\phoenix-mihomo-{}-{}", channel_id, owner_key(identity))
             }
 
@@ -244,11 +228,7 @@ pub fn mihomo_ipc_path(identity: &OwnerIdentity) -> String {
             }
         }
         OwnerIdentity::Windows { .. } => {
-            let channel_id = if cfg!(feature = "test") {
-                "test"
-            } else {
-                crate::CHANNEL_IDENTITY.id
-            };
+            let channel_id = crate::CHANNEL_IDENTITY.id;
             format!(r"\\.\pipe\phoenix-mihomo-{}-{}", channel_id, owner_key(identity))
         }
     }

@@ -316,14 +316,14 @@ impl Default for CoreConfig {
         let core_ipc_path = if cfg!(windows) {
             format!(r"\\.\pipe\phoenix-mihomo-{}", crate::CHANNEL_IDENTITY.id)
         } else if cfg!(feature = "test") {
-            "/tmp/clash-phoenix-service-test/mihomo.sock".to_string()
+            "/tmp/clash-phoenix-service-test/phoenix-mihomo.sock".to_string()
         } else if cfg!(target_os = "macos") {
             format!("/var/run/{}/users/0/phoenix-mihomo.sock", crate::SERVICE_SLUG)
         } else {
             format!("/run/{}/users/0/phoenix-mihomo.sock", crate::SERVICE_SLUG)
         };
         Self {
-            core_path: "./clash".to_string(),
+            core_path: format!("./phoenix-mihomo{}", std::env::consts::EXE_SUFFIX),
             core_ipc_path,
             config_path: "./config.yaml".to_string(),
             config_dir: "./configs".to_string(),

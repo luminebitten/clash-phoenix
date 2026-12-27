@@ -229,7 +229,7 @@ async fn start_server_after_restore() -> Result<tokio::task::JoinHandle<kode_bri
 #[cfg(unix)]
 #[tokio::test]
 #[serial]
-async fn unresponsive_helper_takeover_ignores_a_stale_legacy_pid_file() -> Result<()> {
+async fn unresponsive_helper_takeover_preserves_the_lock_inode() -> Result<()> {
     use std::os::unix::fs::MetadataExt as _;
     let _ = stop_ipc_server().await;
     let paths = phoenix_service::service_paths()?;
@@ -247,14 +247,6 @@ async fn unresponsive_helper_takeover_ignores_a_stale_legacy_pid_file() -> Resul
             .any(|line| line == format!("pid={first_pid}"))
     );
     let inode = std::fs::metadata(paths.owner_lock_path())?.ino();
-    let mut unrelated = tokio::process::Command::new("/bin/sleep")
-        .arg("60")
-        .kill_on_drop(true)
-        .spawn()?;
-    std::fs::write(
-        paths.pid_file_path(),
-        unrelated.id().context("no unrelated fixture PID")?.to_string(),
-    )?;
     let mut second = tokio::process::Command::new(common::test_bin_path("owner_lock_holder"))
         .kill_on_drop(true)
         .stdout(std::process::Stdio::piped())
@@ -267,11 +259,8 @@ async fn unresponsive_helper_takeover_ignores_a_stale_legacy_pid_file() -> Resul
             .any(|line| line == format!("pid={second_pid}"))
     );
     assert!(first.wait().await?.code().is_none());
-    assert!(unrelated.try_wait()?.is_none(), "stale PID file redirected termination");
-    assert!(!paths.pid_file_path().exists());
     assert_eq!(std::fs::metadata(paths.owner_lock_path())?.ino(), inode);
     second.kill().await?;
-    unrelated.kill().await?;
     std::fs::remove_file(copied_helper)?;
     Ok(())
 }

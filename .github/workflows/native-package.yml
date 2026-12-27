@@ -216,13 +216,7 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: bash scripts/release/version.sh set "$VERSION"
 
-      - name: Prepare core, service and resources
-        run: |
-          for target in $BUILD_TARGETS; do
-            cargo run -p xtask --locked -- prepare --release --target "$target"
-          done
-
-      - name: Build application
+      - name: Build application, service and resources
         env:
           CVR_UPDATE_ENDPOINT: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_ENDPOINT || '' }}
           CVR_UPDATE_PUBKEY: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_PUBKEY || '' }}
@@ -233,6 +227,7 @@ jobs:
             export CARGO_PROFILE_RELEASE_LTO="$RELEASE_LTO"
           fi
           for target in $BUILD_TARGETS; do
+            cargo run -p xtask --locked -- prepare --release --target "$target"
             cargo build --release --locked -p clash-phoenix --target "$target"
 
             # Updates are either fully configured in the binary or not shipped.

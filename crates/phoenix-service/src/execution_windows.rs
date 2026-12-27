@@ -1,4 +1,5 @@
 use anyhow::{Context as _, Result, bail};
+#[cfg(feature = "client")]
 use platform_lib::{
     Error as WindowsServiceError,
     service::ServiceAccess,
@@ -6,36 +7,16 @@ use platform_lib::{
 };
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use windows_sys::Win32::{
-    Foundation::{ERROR_NO_MORE_FILES, ERROR_SERVICE_DOES_NOT_EXIST, INVALID_HANDLE_VALUE},
+    Foundation::{ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE},
     System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
     },
 };
 
-pub(super) fn require_no_registered_services() -> Result<()> {
-    require_services_absent(&["clash_phoenix_service", "clash_phoenix_service_dev"])
-}
-
-fn require_services_absent(names: &[&str]) -> Result<()> {
-    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
-    for name in names {
-        match manager.open_service(name, ServiceAccess::QUERY_STATUS) {
-            Err(WindowsServiceError::Winapi(error))
-                if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) => {}
-            Ok(_) => bail!(
-                "legacy core execution lock is unavailable while service {name} is registered; start or upgrade the service before Sidecar fallback"
-            ),
-            Err(error) => {
-                return Err(error).context("cannot rule out a registered service using the legacy core execution lock");
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(feature = "client")]
 pub(super) fn require_stopped_service() -> Result<()> {
     use platform_lib::service::ServiceState;
+    use windows_sys::Win32::Foundation::ERROR_SERVICE_DOES_NOT_EXIST;
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
     match manager.open_service(crate::WINDOWS_SERVICE_NAME, ServiceAccess::QUERY_STATUS) {
         Ok(service) => {
@@ -57,7 +38,7 @@ pub(super) fn require_stopped_service() -> Result<()> {
     }
 }
 
-pub(super) fn require_no_core_process(include_service: bool) -> Result<()> {
+pub(super) fn require_no_core_process() -> Result<()> {
     #[cfg(not(feature = "test"))]
     const CORE_NAMES: &[&str] = &["phoenix-mihomo.exe", "phoenix-mihomo-alpha.exe"];
     #[cfg(feature = "test")]
@@ -80,9 +61,7 @@ pub(super) fn require_no_core_process(include_service: bool) -> Result<()> {
             .unwrap_or(entry.szExeFile.len());
         let name = String::from_utf16_lossy(&entry.szExeFile[..length]);
         // SCM can be stopped while a core from an earlier service process remains alive.
-        if CORE_NAMES.iter().any(|core| name.eq_ignore_ascii_case(core))
-            || (include_service && name.eq_ignore_ascii_case("clash-phoenix-service.exe"))
-        {
+        if CORE_NAMES.iter().any(|core| name.eq_ignore_ascii_case(core)) {
             bail!(
                 "process {name} (PID {}) is still running; refusing a second core",
                 entry.th32ProcessID
@@ -95,26 +74,4 @@ pub(super) fn require_no_core_process(include_service: bool) -> Result<()> {
         return Err(error).context("core process enumeration did not complete");
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn registered_service_is_refused_without_changing_its_state() {
-        let error = super::require_services_absent(&["RpcSs"]).unwrap_err();
-        assert!(error.to_string().contains("service RpcSs is registered"));
-    }
-
-    #[test]
-    fn service_absence_can_be_confirmed_without_installing_a_service() {
-        let name = format!(
-            "clash-phoenix-absent-probe-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
-        super::require_services_absent(&[&name]).unwrap();
-    }
 }

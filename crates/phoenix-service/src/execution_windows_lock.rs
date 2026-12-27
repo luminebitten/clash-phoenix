@@ -1,7 +1,6 @@
 use anyhow::{Context as _, Result, bail};
 use std::{
     os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle},
-    path::Path,
     sync::mpsc,
     thread,
 };
@@ -23,57 +22,39 @@ pub(super) const NAME: &str = r"Global\clash-phoenix-service.core-execution-test
 pub(super) struct Reservation {
     release: Option<mpsc::Sender<()>>,
     worker: Option<thread::JoinHandle<()>>,
-    legacy: bool,
 }
 
 impl Reservation {
-    pub(super) fn try_acquire(name: &str, path: &Path) -> Result<Option<Self>> {
+    pub(super) fn try_acquire(name: &str) -> Result<Option<Self>> {
         let name = name.to_owned();
-        let path = path.to_owned();
         let (ready_tx, ready_rx) = mpsc::sync_channel(0);
         let (release_tx, release_rx) = mpsc::channel();
         // Windows mutex ownership belongs to a thread, while a guard crosses Tokio threads.
         // Each attempt needs its own owner thread so same-process probes cannot acquire recursively.
-        let worker = thread::Builder::new().name("core-execution-lock".into()).spawn(move || {
-            let acquired = (|| -> Result<Option<(MutexOwner, Option<std::fs::File>)>> {
-                let Some(owner) = MutexOwner::try_acquire(&name)? else { return Ok(None) };
-                let legacy = match super::open_coordination_file(&path) {
-                    Ok(file) => {
-                        match file.try_lock() {
-                            Ok(()) => {}
-                            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
-                            Err(std::fs::TryLockError::Error(error)) => {
-                                return Err(error).with_context(|| format!("could not reserve legacy core execution lock {path:?}"));
-                            }
-                        }
-                        Some(file)
-                    }
-                    Err(error) if error.downcast_ref::<std::io::Error>().is_some_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
-                        && matches!(std::fs::symlink_metadata(&path), Err(error) if error.kind() == std::io::ErrorKind::NotFound) => None,
-                    Err(error) => return Err(error),
-                };
-                Ok(Some((owner, legacy)))
-            })();
-            match acquired {
-                Ok(Some((owner, legacy))) => {
-                    if ready_tx.send(Ok(Some(legacy.is_some()))).is_ok() {
+        let worker = thread::Builder::new()
+            .name("core-execution-lock".into())
+            .spawn(move || match MutexOwner::try_acquire(&name) {
+                Ok(Some(owner)) => {
+                    if ready_tx.send(Ok(Some(()))).is_ok() {
                         let _ = release_rx.recv();
                     }
-                    drop(legacy);
                     drop(owner);
                 }
-                Ok(None) => { let _ = ready_tx.send(Ok(None)); }
-                Err(error) => { let _ = ready_tx.send(Err(error)); }
-            }
-        }).context("could not start core execution lock owner")?;
+                Ok(None) => {
+                    let _ = ready_tx.send(Ok(None));
+                }
+                Err(error) => {
+                    let _ = ready_tx.send(Err(error));
+                }
+            })
+            .context("could not start core execution lock owner")?;
         let ready = ready_rx
             .recv()
             .context("core execution lock owner exited before reporting readiness");
         match ready.and_then(|result| result) {
-            Ok(Some(legacy)) => Ok(Some(Self {
+            Ok(Some(())) => Ok(Some(Self {
                 release: Some(release_tx),
                 worker: Some(worker),
-                legacy,
             })),
             result => {
                 drop(release_tx);
@@ -81,10 +62,6 @@ impl Reservation {
                 result.map(|_| None)
             }
         }
-    }
-
-    pub(super) fn has_legacy_lock(&self) -> bool {
-        self.legacy
     }
 }
 

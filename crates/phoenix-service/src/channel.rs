@@ -8,6 +8,17 @@ pub struct ChannelIdentity {
     pub macos_service_id: &'static str,
 }
 
+#[cfg(feature = "test")]
+pub const CHANNEL_IDENTITY: ChannelIdentity = ChannelIdentity {
+    id: "test",
+    service_slug: "clash-phoenix-service-test",
+    windows_service_name: "clash_phoenix_service_test",
+    service_display_name: "Clash Phoenix Service Test",
+    macos_app_bundle_id: "io.github.georg1ewifey.clash-phoenix",
+    macos_service_id: "io.github.georg1ewifey.clash-phoenix.service.test",
+};
+
+#[cfg(not(feature = "test"))]
 pub const CHANNEL_IDENTITY: ChannelIdentity = ChannelIdentity {
     id: "production",
     service_slug: "clash-phoenix-service",
