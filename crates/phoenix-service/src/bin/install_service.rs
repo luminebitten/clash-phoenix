@@ -832,7 +832,7 @@ fn main() -> Result<(), Error> {
     run_command("launchctl", &["bootstrap", "system", &plist_path], debug)?;
     run_command("launchctl", &["start", phoenix_service::MACOS_SERVICE_ID], debug)?;
     wait_for_service_ready()?;
-    migration::try_part_with_shared_service();
+    migration::part_with_shared_service();
     Ok(())
 }
 
@@ -873,7 +873,7 @@ fn main() -> Result<(), Error> {
     if openrc {
         install_openrc_service(&target, &group, debug)?;
         wait_for_service_ready()?;
-        migration::try_part_with_shared_service();
+        migration::part_with_shared_service();
         return Ok(());
     }
 
@@ -897,7 +897,7 @@ fn main() -> Result<(), Error> {
     run_command("systemctl", &["enable", &unit_name], debug)?;
     run_command("systemctl", &["start", &unit_name], debug)?;
     wait_for_service_ready()?;
-    migration::try_part_with_shared_service();
+    migration::part_with_shared_service();
     Ok(())
 }
 
@@ -1018,7 +1018,7 @@ fn main() -> anyhow::Result<()> {
                 service.start(&Vec::<&OsStr>::new())?;
                 wait_for_service_ready()?;
                 remove_ordinary_file_if_exists(&staged)?;
-                migration::try_part_with_shared_service();
+                migration::part_with_shared_service();
                 return Ok(());
             }
             stop_windows_service(&service)?;
@@ -1051,9 +1051,9 @@ fn main() -> anyhow::Result<()> {
         wait_for_service_ready()?;
     }
     if options.upgrade_service {
-        migration::part_with_shared_service()?;
+        migration::finish_upgrade()?;
     } else {
-        migration::try_part_with_shared_service();
+        migration::part_with_shared_service();
     }
     Ok(())
 }

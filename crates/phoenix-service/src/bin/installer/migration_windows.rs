@@ -61,7 +61,16 @@ pub(in super::super) fn upgrade_settings() -> Result<Option<(ServiceStartType, b
     Ok(Some((service.query_config()?.start_type, running)))
 }
 
+pub(in super::super) fn finish_upgrade() -> Result<()> {
+    part_with_bundle(previous_bundle()?).context("Could not part with the shared Clash Verge service")
+}
+
 pub(super) fn part() -> Result<()> {
+    // Repairs also run beside the installed payload, but only NSIS confirms a Phoenix upgrade.
+    part_with_bundle(false)
+}
+
+fn part_with_bundle(previous_bundle: bool) -> Result<()> {
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
     let access = ServiceAccess::START | ServiceAccess::STOP | ServiceAccess::DELETE;
     let Some(service) = registration(&manager, OLD_SERVICE, access)? else {
@@ -80,7 +89,6 @@ pub(super) fn part() -> Result<()> {
     {
         return Ok(());
     }
-    let previous_bundle = previous_bundle()?;
     if plan(&state, previous_bundle)? == Parting::Keep {
         return Ok(());
     }
