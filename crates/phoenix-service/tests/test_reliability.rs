@@ -384,13 +384,16 @@ async fn cancelled_start_is_owned_until_shutdown_finishes_and_reaps_the_core() -
     let pid: i32 = std::fs::read_to_string(gate.with_extension("waiting"))?.parse()?;
     caller.abort();
     assert!(caller.await.unwrap_err().is_cancelled());
-    let shutdown = tokio::spawn(stop_ipc_server());
-    tokio::task::yield_now().await;
-    let draining = !shutdown.is_finished();
+    let mut shutdown = std::pin::pin!(stop_ipc_server());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut shutdown)
+            .await
+            .is_err(),
+        "shutdown did not wait for the admitted Start"
+    );
     std::fs::write(&gate, b"ready")?;
-    shutdown.await??;
+    shutdown.await?;
     server.await??;
-    assert!(draining, "shutdown did not wait for the admitted Start");
     assert_ne!(unsafe { platform_lib::kill(pid, 0) }, 0, "core survived shutdown");
     assert!(!std::path::Path::new(phoenix_service::IPC_PATH).exists());
     assert!(!std::path::Path::new(&phoenix_service::mihomo_ipc_path(&credentials.identity)).exists());

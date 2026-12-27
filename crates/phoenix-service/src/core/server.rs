@@ -1128,11 +1128,14 @@ mod owner_lifecycle_tests {
         entered_rx.await?;
         caller.abort();
         assert!(caller.await.unwrap_err().is_cancelled());
-        let shutdown = tokio::spawn(super::drain_owner_operations());
-        tokio::task::yield_now().await;
-        assert!(!shutdown.is_finished());
+        let mut shutdown = std::pin::pin!(super::drain_owner_operations());
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(10), &mut shutdown)
+                .await
+                .is_err()
+        );
         let _ = release_tx.send(());
-        shutdown.await?;
+        shutdown.await;
         assert!(completed.load(std::sync::atomic::Ordering::Acquire));
         let rejected = super::run_owner_mutation(async { panic!("shutdown admitted a mutation") }).await?;
         assert_eq!(rejected.status, http::StatusCode::SERVICE_UNAVAILABLE);
