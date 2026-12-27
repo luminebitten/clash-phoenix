@@ -4,6 +4,7 @@ use crate::enhance::proxy_chain::PREFIX as CHAIN_NODE_PREFIX;
 use crate::feat::latency::{self, Probe};
 use crate::ui::locale::t;
 use crate::ui::search::Filter as SearchFilter;
+pub(in crate::ui) use phoenix_mihomo::models::is_selectable_group_type;
 use phoenix_mihomo::proxy_view::{
     ProxyCapabilities, ProxyGroupView, ProxyMemberRef, ProxyMemberUnresolvedReason, ProxyNodeSource, ProxyNodeView,
     ProxyViewV1, RecordId,
@@ -359,10 +360,6 @@ pub(in crate::ui) struct ChainOverviewEntry {
 
 pub(in crate::ui) fn is_chain_node_name(name: &str) -> bool {
     name.starts_with(CHAIN_NODE_PREFIX)
-}
-
-pub(in crate::ui) fn is_selectable_group_type(proxy_type: &str) -> bool {
-    matches!(proxy_type, "Selector" | "URLTest" | "Fallback")
 }
 
 pub(in crate::ui) fn is_chain_editable_group_type(proxy_type: &str) -> bool {

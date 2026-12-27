@@ -57,7 +57,8 @@ impl NewTunnel {
 
     fn smart_group(&self, view: Option<&ProxyViewV1>) -> Option<&str> {
         let name = self.group.as_deref()?;
-        view?.groups
+        view?
+            .groups
             .iter()
             .any(|group| group.name == name && group.proxy_type == "Smart")
             .then_some(name)

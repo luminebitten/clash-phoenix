@@ -989,11 +989,13 @@ impl Home {
                 .on_click(cx.listener(|view, _, _, cx| view.test_group(cx))),
             )
             .when(leaf.is_some_and(|level| level.selectable), |row| {
-                row.child(small_icon("node-sort", sort_icon, sort_tip, cx).on_click(cx.listener(|view, _, _, cx| {
-                    view.sort = view.sort.next();
-                    super::SORT.set(&view.sort, cx);
-                    cx.notify();
-                })))
+                row.child(
+                    small_icon("node-sort", sort_icon, sort_tip, cx).on_click(cx.listener(|view, _, _, cx| {
+                        view.sort = view.sort.next();
+                        super::SORT.set(&view.sort, cx);
+                        cx.notify();
+                    })),
+                )
             })
             .child(open_proxies.on_click(|_, _, _| desktop::navigate(Page::Proxies)))
             .into_any_element();
