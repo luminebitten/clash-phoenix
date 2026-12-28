@@ -305,7 +305,7 @@ pub(super) async fn terminate_process_if_identity(
         };
         let send_signal = |signal: i32| -> std::io::Result<()> {
             #[cfg(target_os = "linux")]
-            let result = unsafe {
+            let sent = unsafe {
                 use std::os::fd::AsRawFd as _;
                 platform_lib::syscall(
                     platform_lib::SYS_pidfd_send_signal,
@@ -314,10 +314,17 @@ pub(super) async fn terminate_process_if_identity(
                     std::ptr::null::<platform_lib::siginfo_t>(),
                     0u32,
                 )
-            };
+            } == 0;
+            // Kernels before 5.1 lack the call and sandboxes can block it, which must not keep an old core running.
+            #[cfg(target_os = "linux")]
+            let sent = sent
+                || (matches!(
+                    std::io::Error::last_os_error().raw_os_error(),
+                    Some(platform_lib::ENOSYS | platform_lib::EPERM)
+                ) && unsafe { platform_lib::kill(unix_pid, signal) } == 0);
             #[cfg(not(target_os = "linux"))]
-            let result = unsafe { platform_lib::kill(unix_pid, signal) };
-            if result != 0 {
+            let sent = unsafe { platform_lib::kill(unix_pid, signal) } == 0;
+            if !sent {
                 let error = std::io::Error::last_os_error();
                 if error.raw_os_error() != Some(platform_lib::ESRCH) {
                     return Err(error);
