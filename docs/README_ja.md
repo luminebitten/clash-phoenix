@@ -14,7 +14,7 @@
   <img src="ja/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Clash Phoenix は Rust と GPUI で書いた Mihomo 向けのネイティブデスクトップクライアント。独立したプロジェクトだが、設定やプロファイルの形式は Clash Verge と同じものを読めるので、そのまま移行できる。
+Clash Phoenix は Rust と GPUI で書いた Mihomo、Clash Rust、Meow 向けのネイティブデスクトップクライアント。独立したプロジェクトだが、設定やプロファイルの形式は Clash Verge と同じものを読めるので、そのまま移行できる。
 
 v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tauri 版と比べたところ、ホームが操作できるようになるまで 220 ms 対 577 ms、メモリ使用量は約 81 MiB 対 263 MiB。10万件のルール一覧が表示されるまでは 345 ms 対 1,015 ms だった。あくまで 1 台での実測で、計測方法は [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md) にまとめてある。
 
@@ -27,6 +27,30 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 ![「ノードを追加」ダイアログで貼り付けたリンクから新しいプロファイルを作成し、別のプロファイルからルールをコピーしている画面](ja/add_nodes.png)
 
 共有リンク（`ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`、`hysteria2`、`tuic`、`wireguard`、`http`、`socks`）や Base64 リストを、既存のプロファイルにも新規プロファイルにも貼り付けられる。サブスクリプション URL はこれまでどおりサブスクリプションとしてインポートされる。新規プロファイルでは別のプロファイルからルール、ルールプロバイダー、プロキシグループをコピーでき、コピーしたグループは新しいプロファイルのノードを使う。追加したノードはサブスクリプションの更新後も残り、「ノードを編集」に表示され、ローカルの YAML ファイルはコメントも含めて変更しない。
+
+## コアの選択
+
+![Mihomo が動作中で、Clash Rust と Meow をダウンロード済みの「Clashコア」ダイアログ](ja/cores.png)
+
+Mihomo はアプリに同梱されている。「設定」>「Clashコア」から [Clash Rust](https://github.com/oxi-proxy/clash-rs) や [Meow](https://github.com/meow-rs/meow-rs)、さらに 3 つそれぞれのアルファ版をダウンロードして切り替えられる。Phoenix はまず新しいコアでプロファイルを検証する。コアがプロファイルを拒否した場合や起動に失敗した場合は、それまでのコアが動き続ける。
+
+迷ったら Mihomo のままでよい。プロファイルは Mihomo の形式で書かれ、対応するノードの種類も最も多い。Clash Rust では Tor と、サイトごとに最適なノードを学習する Smart グループが使える。Clash Rust を選んでいる間はグループエディタで Smart を選択でき、ほかのコアではそうしたグループは遅延が最も低いノードを使う。Meow はルールと DNS 設定の対応が Clash Rust よりも Mihomo に近い。Windows の Meow は TUN を有効にした状態での起動に約 6 秒かかり、TUN のオンとオフを切り替えるたびに再起動する。
+
+| | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
+| --- | --- | --- | --- |
+| `ss`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria2`、`wireguard`、`socks5` | ✓ | ✓ | ✓ |
+| `http` | ✓ | – | ✓ |
+| `tuic` | ✓ | ✓（バージョン 5） | – |
+| `ssh` | ✓ | ✓ | – |
+| `snell` | ✓ | – | ✓（バージョン 3 以降） |
+| `ssr`、`hysteria`、`mieru` | ✓ | – | – |
+| `tor` | – | ✓（Windows ARM64 を除く） | – |
+| `smux`、ECH、VLESS の `encryption` | ✓ | – | ✓ |
+| DNS over QUIC、ドメインの検出（sniffer） | ✓ | – | ✓ |
+| Mihomo のルールの種類 | ✓ | 大部分 | ✓ |
+| Smart グループ | – | ✓ | – |
+
+どのコアも、知らない種類のノードを含むプロファイルは受け付けない。ノードの種類には対応していてもトランスポートに対応していない場合、Meow はプロファイルを拒否し、Clash Rust は読み込むがそのノードは接続できない。`network: http` と TLS を使う VLESS ノードは、Phoenix がこの 2 つのコアには HTTP/2 として渡す。sing-box のサーバーはこれを受け付ける。
 
 ## 広告ブロック
 
@@ -46,7 +70,7 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 
 アプリは 1 日 1 回アップデートを確認してバックグラウンドでダウンロードし、インストール準備ができたらサイドバーにボタンを出す。不要なら「設定」でオフにできる。Linux は VM 上のネイティブ Wayland 環境の Sway で動作確認した。Hyprland と macOS はまだ手動で確認していない。
 
-システムプロキシや TUN をオンにする前に、他のプロキシ管理クライアントは終了しておくこと。ポート、DNS、TUN、サービスを取り合ってしまう。Phoenix は独自の設定ディレクトリ（`io.github.georg1ewifey.clash-phoenix`）を使い、Verge の設定には触らない。初回起動時に Clash Verge のサブスクリプションと設定をコピーするか確認する。後から「設定」>「Phoenix 詳細設定」でも実行できる。
+Phoenix は独自のサービスとコアを使う。Linux と macOS では、v2.8.0 以前から更新したあとに「設定」>「Clashコア」>「サービスをインストール」でサービスを一度インストールすること。Clash Verge と同時に使う場合は別々のポートを指定し、システムプロキシ、DNS、TUN の管理はどちらか一方に任せること。Phoenix は独自の設定ディレクトリ（`io.github.georg1ewifey.clash-phoenix`）を使い、Verge の設定には触らない。初回起動時に Clash Verge のサブスクリプションと設定をコピーするか確認する。後から「設定」>「Phoenix 詳細設定」でも実行できる。
 
 ## ショートカット
 
@@ -79,6 +103,6 @@ cargo xtask package
 
 ## クレジット
 
-[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) の [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c) を出発点としている。[Mihomo](https://github.com/MetaCubeX/mihomo)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component)、[Maple Mono](https://github.com/subframe7536/maple-font) を使用している。組み込みテーマには [Rosé Pine](https://rosepinetheme.com/en/palette/) などのパレットを使っている。すべての出典とライセンス、クレジットの詳細は [docs/NOTICE.md](NOTICE.md) を参照。
+[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) の [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c) を出発点としている。[Mihomo](https://github.com/MetaCubeX/mihomo)、[Clash Rust](https://github.com/oxi-proxy/clash-rs)、[Meow](https://github.com/meow-rs/meow-rs)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component)、[Maple Mono](https://github.com/subframe7536/maple-font) を使用している。組み込みテーマには [Rosé Pine](https://rosepinetheme.com/en/palette/) などのパレットを使っている。すべての出典とライセンス、クレジットの詳細は [docs/NOTICE.md](NOTICE.md) を参照。
 
 [プライバシー](../PRIVACY.md) · [コントリビューション](../CONTRIBUTING.md) · [変更履歴](../Changelog.md) · [GPL-3.0](../LICENSE)

@@ -154,8 +154,12 @@ impl Meter {
             self.fallback = None;
         }
         if !running {
-            self.traffic = None;
             self.memory_stream = None;
+            if self.traffic.take().is_some() {
+                self.stop();
+                cx.emit(Sampled);
+                cx.notify();
+            }
             return;
         }
         if self.traffic.is_none() {
@@ -225,14 +229,11 @@ impl Meter {
         self.visible && (changed || self.graph_enabled)
     }
 
-    pub(super) fn clear(&mut self, cx: &mut Context<Self>) {
-        self.fallback = None;
+    /// The core has ended. Its readings stay, so that a restart only leaves a gap in the graph.
+    fn stop(&mut self) {
         self.current = Sample::default();
         self.memory = 0;
         self.pending_memory = 0;
-        self.history.clear();
-        cx.emit(Sampled);
-        cx.notify();
     }
 
     pub(super) fn trace(&self, graph: &Graph, style: Style, cx: &App) -> Trace {
@@ -288,8 +289,11 @@ struct Frame {
 }
 
 impl Frame {
-    const fn peak(&self) -> f32 {
-        self.down.max(self.up).max(1.)
+    /// The height of a rate, as a fraction of the plot. Every graph shows orders of magnitude, from
+    /// bytes to 10 MiB/s or the highest visible rate, so one burst does not flatten the rest.
+    fn height(&self, rate: f32) -> f32 {
+        // A reading that leaves the plot can exceed the scale while that shrinks.
+        (rate.ln_1p() / self.down.max(self.up).max(10. * 1024. * 1024.).ln_1p()).min(1.)
     }
 
     /// Seconds before the right edge, negative for a sample that is still sliding in.
@@ -420,11 +424,9 @@ impl Plot {
     /// The furthest any point moves between two frames, in pixels.
     fn travel(&self, from: &Frame, to: &Frame) -> f32 {
         let across = (from.age(to.edge).abs() / to.span).max((from.span / to.span - 1.).abs());
-        let scale = if self.style.mini {
-            0.
-        } else {
-            (from.peak() / to.peak() - 1.).abs()
-        };
+        // The larger peak clips at the top of both frames.
+        let highest = from.down.max(from.up).min(to.down.max(to.up));
+        let scale = (from.height(highest) - to.height(highest)).abs();
         let size = self.bounds.size.map(f32::from);
         (size.width * across).max(size.height * scale)
     }
@@ -457,7 +459,7 @@ impl Plot {
             .copied()
     }
 
-    /// The height of a drawn line, which only equals a sample at that sample's time.
+    /// The rate a drawn line shows, which only equals a sample at that sample's time.
     fn value(&self, at: Instant, value: fn(&Reading) -> u64) -> Option<f32> {
         let next = self.readings.partition_point(|reading| reading.at < at);
         let to = self.readings.get(next)?;
@@ -475,8 +477,9 @@ impl Plot {
             let t = ((4. * (rise - 0.5)).asinh() / 3.).sinh() + 0.5;
             rise = t * t * (3. - 2. * t);
         }
-        let (from, to) = (value(from) as f32, value(to) as f32);
-        Some(from + (to - from) * rise)
+        // Lines are drawn between heights, which are logarithmic.
+        let (from, to) = ((value(from) as f32).ln_1p(), (value(to) as f32).ln_1p());
+        Some((from + (to - from) * rise).exp_m1())
     }
 }
 
@@ -562,14 +565,7 @@ impl Chart {
     }
 
     fn y(&self, amount: f32) -> Pixels {
-        let proportion = if self.mini {
-            // The small meter shows orders of magnitude from bytes to 10 MiB/s.
-            (amount.ln_1p() / (10. * 1024. * 1024_f32).ln_1p()).min(1.)
-        } else {
-            // A sample outside the plot may exceed the scale. Only bound the path's size.
-            (amount / self.frame.peak()).min(4.)
-        };
-        self.bounds.bottom() - px(3.) - (self.bounds.size.height - px(6.)) * proportion
+        self.bounds.bottom() - px(3.) - (self.bounds.size.height - px(6.)) * self.frame.height(amount)
     }
 
     fn line(&self, data: &[Reading], value: fn(&Reading) -> u64, highest: f32) -> Line {
@@ -864,6 +860,11 @@ mod tests {
         meter.visible = true;
         assert!(meter.record(sample, Reading::new(sample)));
         assert_eq!(meter.history.len(), 2);
+
+        // Switching TUN restarts some cores.
+        meter.stop();
+        assert!(meter.current == Sample::default());
+        assert_eq!(meter.history.len(), 2);
     }
 
     #[test]
@@ -891,7 +892,19 @@ mod tests {
         plot.update(&history, style(60, None), true, now + SLIDE);
         assert!(!plot.moving(), "motion ends without another sample");
         assert!(plot.shown == plot.target);
-        assert_eq!(plot.target.map(|frame| frame.peak()), Some(1_000.));
+        assert_eq!(plot.target.map(|frame| frame.down), Some(1_000.));
+    }
+
+    #[test]
+    fn a_rising_scale_moves_the_plot_even_when_the_edge_advances_one_pixel() {
+        let origin = Instant::now();
+        let now = origin + Duration::from_secs(600);
+        let mut plot = plot();
+        let samples = [(0, 0), (600, 20 << 20), (601, 80 << 20)];
+        plot.update(&history(origin, &samples[..2]), style(600, None), true, now);
+        plot.update(&history(origin, &samples), style(600, None), true, now);
+        assert!(plot.moving());
+        assert!(plot.due(now + SLIDE / 4, 1.));
     }
 
     #[test]
@@ -917,6 +930,24 @@ mod tests {
     }
 
     #[test]
+    fn a_burst_keeps_quiet_traffic_visible_and_fits_the_plot() {
+        let now = Instant::now();
+        let height = |down: f32, rate| {
+            Frame {
+                edge: now,
+                span: 60.,
+                down,
+                up: 0.,
+            }
+            .height(rate)
+        };
+        // An ordinary peak does not rescale the graph, so all graphs agree.
+        assert_eq!(height(2_500_000., 137.), height(137., 137.));
+        assert!(height(2_500_000., 137.) > 0.25);
+        assert_eq!(height(1e9, 1e9), 1.);
+    }
+
+    #[test]
     fn the_marker_glides_to_real_readings_and_never_through_a_gap() {
         let now = Instant::now();
         let samples = [(0, 10), (1, 50), (2, 20), (3, 90), (20, 40), (21, 60)];
@@ -935,7 +966,8 @@ mod tests {
 
         let half = now + Duration::from_millis(500);
         let height = plot.value(half, |r| r.down);
-        assert!(height.is_some_and(|value| (value - 30.).abs() < 0.01));
+        // Halfway up a logarithmic scale between 10 and 50.
+        assert!(height.is_some_and(|value| (value + 1. - (11_f32 * 51.).sqrt()).abs() < 0.01));
         assert!(plot.value(now + Duration::from_secs(9), |r| r.down).is_none());
     }
 

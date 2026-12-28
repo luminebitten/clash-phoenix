@@ -153,7 +153,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    needs: [prepare_release, upload_packages]
+    needs: [prepare_release, build, upload_packages]
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
@@ -168,6 +168,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '26.15.1'
+
+      - name: Record the bundled Mihomo version
+        env:
+          MIHOMO_VERSION: ${{ needs.build.outputs.mihomo }}
+        run: node scripts/ci/sync-mihomo-version.mjs --version "$MIHOMO_VERSION"
 
       - name: Group changelog platforms
         run: bash ./scripts/release/group-platforms.sh

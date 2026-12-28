@@ -1,17 +1,21 @@
+mod manager;
 mod model;
 mod stream;
 
+use std::collections::HashMap;
+
 use gpui::{
-    AnyElement, Context, Div, FocusHandle, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, Context, Div, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
+    px,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, button::ButtonVariants as _, progress::Progress,
-    scroll::ScrollableElement as _, switch::Switch,
+    switch::Switch,
 };
 
 use crate::{
-    config::{Config, IVerge},
+    config::{ClashCore, Config, IVerge},
     core::{
         CoreManager, SilentUpdater,
         handle::Handle,
@@ -20,7 +24,7 @@ use crate::{
         updater::InstallUpdateOutcome,
     },
     desktop,
-    feat::{self, ServiceInstallOutcome},
+    feat::{self, CoreStatus, ServiceInstallOutcome},
     ui::{
         format,
         kit::{self, AsyncJob, Modal, ModalAction, Tone},
@@ -30,10 +34,9 @@ use crate::{
 };
 
 use self::model::{
-    AppUpdateStatus, CoreConfigSnapshot, CoreInstallStatus, CoreVariant, DOCS_URL, DirectoryKind, DownloadProgress,
-    GITHUB_ISSUES_URL, GITHUB_REPO_URL, PendingConfirmation, RuntimeDiagnosticsSnapshot, ServiceOperation,
-    can_continue_with_sidecar, can_uninstall_service, format_uptime, parse_diagnostic_lines, primary_service_action,
-    release_tag_url,
+    AppUpdateStatus, CoreCheck, CoreConfigSnapshot, DOCS_URL, DirectoryKind, DownloadProgress, GITHUB_ISSUES_URL,
+    GITHUB_REPO_URL, PendingConfirmation, RuntimeDiagnosticsSnapshot, ServiceOperation, can_continue_with_sidecar,
+    can_uninstall_service, format_uptime, parse_diagnostic_lines, primary_service_action, release_tag_url,
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -41,12 +44,18 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 struct Loaded {
     state: RunState,
     config: CoreConfigSnapshot,
-    installed: CoreInstallStatus,
     diagnostics: RuntimeDiagnosticsSnapshot,
 }
 
-struct CoreDownload {
-    variant: CoreVariant,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TransferKind {
+    Download,
+    Update,
+}
+
+struct CoreTransfer {
+    core: ClashCore,
+    kind: TransferKind,
     progress: DownloadProgress,
     cancelling: bool,
 }
@@ -100,9 +109,9 @@ impl gpui::EventEmitter<UpdateAvailable> for CoreSettings {}
 
 pub(crate) struct CoreSettings {
     section: Section,
+    scroll: ScrollHandle,
     state: Option<RunState>,
     config: CoreConfigSnapshot,
-    installed: CoreInstallStatus,
     diagnostics: RuntimeDiagnosticsSnapshot,
     load_error: Option<String>,
     load_job: AsyncJob,
@@ -112,12 +121,13 @@ pub(crate) struct CoreSettings {
     service_busy: Option<ServiceOperation>,
     service_result: Option<Result<SharedString, SharedString>>,
 
-    changing_core: Option<CoreVariant>,
+    cores: Vec<CoreStatus>,
+    cores_job: AsyncJob,
+    checks: HashMap<ClashCore, CoreCheck>,
+    changing_core: Option<ClashCore>,
     core_restart_job: AsyncJob,
-    core_upgrade_job: AsyncJob,
     core_result: Option<Result<SharedString, SharedString>>,
-    download: Option<CoreDownload>,
-    download_gen: u64,
+    transfer: Option<CoreTransfer>,
 
     app_update: AppUpdateStatus,
     update_gen: u64,
@@ -135,9 +145,9 @@ impl CoreSettings {
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         Self {
             section: Section::Core,
+            scroll: ScrollHandle::new(),
             state: None,
             config: CoreConfigSnapshot::default(),
-            installed: CoreInstallStatus::default(),
             diagnostics: RuntimeDiagnosticsSnapshot::default(),
             load_error: None,
             load_job: AsyncJob::default(),
@@ -145,12 +155,13 @@ impl CoreSettings {
             version_job: AsyncJob::default(),
             service_busy: None,
             service_result: None,
+            cores: Vec::new(),
+            cores_job: AsyncJob::default(),
+            checks: HashMap::new(),
             changing_core: None,
             core_restart_job: AsyncJob::default(),
-            core_upgrade_job: AsyncJob::default(),
             core_result: None,
-            download: None,
-            download_gen: 0,
+            transfer: None,
             app_update: AppUpdateStatus::Idle,
             update_gen: 0,
             update_cancelling: false,
@@ -165,6 +176,11 @@ impl CoreSettings {
 
     pub(super) fn select(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
+        self.scroll.set_offset(Default::default());
+        if section == Section::Core && !self.cores_busy() {
+            self.checks.clear();
+            self.refresh_cores(cx);
+        }
         self.pending = if section == Section::Uninstall && !self.busy() {
             Some(PendingConfirmation::Service(ServiceOperation::Uninstall))
         } else {
@@ -174,17 +190,31 @@ impl CoreSettings {
     }
 
     pub(super) fn version(&self) -> SharedString {
-        match &self.core_version {
-            Some(Ok(version)) => version.clone().into(),
-            _ if self
-                .state
-                .as_ref()
-                .is_some_and(|state| state.mode == RunningMode::NotRunning) =>
-            {
-                t!("home.components.systemInfo.badges.notRunning")
-            }
-            _ => SharedString::default(),
+        if self.stopped() {
+            return t!("home.components.systemInfo.badges.notRunning");
         }
+        self.running_version()
+            .or_else(|| self.selected_status()?.version.as_deref())
+            .map_or_else(SharedString::default, SharedString::from)
+    }
+
+    fn stopped(&self) -> bool {
+        self.state
+            .as_ref()
+            .is_some_and(|state| state.mode == RunningMode::NotRunning)
+    }
+
+    fn selected_status(&self) -> Option<&CoreStatus> {
+        self.cores
+            .iter()
+            .find(|status| status.core == self.config.selected_core)
+    }
+
+    fn running_version(&self) -> Option<&str> {
+        self.core_version
+            .as_ref()
+            .and_then(|v| v.as_deref().ok())
+            .filter(|version| !version.trim().is_empty())
     }
 
     pub(super) fn app_version() -> String {
@@ -282,13 +312,11 @@ impl CoreSettings {
             match result {
                 Ok(loaded) => {
                     view.state = Some(loaded.state);
+                    view.set_selected_core(loaded.config.selected_core);
                     // Keep the optimistic preference while its patch is still in flight.
-                    let auto = view.config.auto_check_update;
-                    view.config = loaded.config;
-                    if view.auto_update_job.busy() {
-                        view.config.auto_check_update = auto;
+                    if !view.auto_update_job.busy() {
+                        view.config.auto_check_update = loaded.config.auto_check_update;
                     }
-                    view.installed = loaded.installed;
                     view.diagnostics = loaded.diagnostics;
                     view.load_error = None;
                 }
@@ -296,6 +324,14 @@ impl CoreSettings {
             }
             view.refresh_core_version(cx);
         });
+    }
+
+    fn set_selected_core(&mut self, core: ClashCore) {
+        if self.config.selected_core != core {
+            self.config.selected_core = core;
+            self.version_job.cancel();
+            self.core_version = None;
+        }
     }
 
     fn refresh_core_version(&mut self, cx: &mut Context<Self>) {
@@ -306,6 +342,14 @@ impl CoreSettings {
         if !running {
             self.version_job.cancel();
             self.core_version = None;
+            return;
+        }
+        if self.changing_core.is_some()
+            || self
+                .transfer
+                .as_ref()
+                .is_some_and(|t| t.core == self.config.selected_core)
+        {
             return;
         }
         self.version_job.start(
@@ -324,12 +368,15 @@ impl CoreSettings {
     }
 
     fn busy(&self) -> bool {
-        self.service_busy.is_some()
-            || self.changing_core.is_some()
+        self.service_busy.is_some() || self.cores_busy() || self.app_update.is_installing()
+    }
+
+    fn cores_busy(&self) -> bool {
+        self.changing_core.is_some()
             || self.core_restart_job.busy()
-            || self.core_upgrade_job.busy()
-            || self.download.is_some()
-            || self.app_update.is_installing()
+            || self.cores_job.busy()
+            || self.checking_cores()
+            || self.transfer.is_some()
     }
 
     // ---- confirmations ----
@@ -356,7 +403,7 @@ impl CoreSettings {
         };
         match pending {
             PendingConfirmation::Service(op) => self.run_service(op, cx),
-            PendingConfirmation::DownloadCore(variant) => self.download_core(variant, cx),
+            PendingConfirmation::DownloadCore(core) => self.start_transfer(core, TransferKind::Download, cx),
             PendingConfirmation::RestartApp => self.app_lifecycle(true, cx),
         }
         cx.notify();
@@ -454,21 +501,65 @@ impl CoreSettings {
 
     // ---- core ----
 
-    fn select_core(&mut self, variant: CoreVariant, cx: &mut Context<Self>) {
-        if variant == self.config.selected_core || self.busy() {
+    fn refresh_cores(&self, cx: &mut Context<Self>) {
+        self.cores_job.start(
+            cx,
+            async { Ok(feat::core_statuses().await) },
+            |view, result, _| match result {
+                Ok(statuses) => view.cores = statuses,
+                Err(err) => view.core_failed(format!("{err:#}").into()),
+            },
+        );
+    }
+
+    fn checking_cores(&self) -> bool {
+        self.checks.values().any(|check| matches!(check, CoreCheck::Checking))
+    }
+
+    fn check_cores(&mut self, cx: &mut Context<Self>) {
+        if self.busy() {
             return;
         }
-        self.changing_core = Some(variant);
+        self.core_result = None;
+        self.checks.clear();
+        for core in model::installed_cores(&self.cores) {
+            self.checks.insert(core, CoreCheck::Checking);
+            kit::run(cx, feat::latest_core_version(core), move |view, result, _| {
+                view.checks.insert(
+                    core,
+                    match result {
+                        Ok(latest) => CoreCheck::Found(latest),
+                        Err(err) => CoreCheck::Failed(format!("{err:#}")),
+                    },
+                );
+            });
+        }
+        cx.notify();
+    }
+
+    fn select_core(&mut self, core: ClashCore, cx: &mut Context<Self>) {
+        if core == self.config.selected_core || self.busy() {
+            return;
+        }
+        self.changing_core = Some(core);
         self.core_result = None;
         kit::run(
             cx,
-            async move { feat::is_core_installed(variant.core_id()) },
+            async move { feat::is_core_installed(core) },
             move |view, result, cx| match result {
-                Ok(true) => view.switch_core(variant, cx),
+                Ok(true) => view.switch_core(core, cx),
                 Ok(false) => {
                     view.changing_core = None;
-                    view.installed.set_installed(variant, false);
-                    view.request(PendingConfirmation::DownloadCore(variant), cx);
+                    view.checks.remove(&core);
+                    if let Some(status) = view.cores.iter_mut().find(|status| status.core == core) {
+                        status.installed = false;
+                        status.version = None;
+                    }
+                    if core.is_bundled() {
+                        view.core_failed(t!("settings.modals.clashCore.bundledMissing"));
+                    } else {
+                        view.request(PendingConfirmation::DownloadCore(core), cx);
+                    }
                 }
                 Err(err) => {
                     view.changing_core = None;
@@ -479,41 +570,44 @@ impl CoreSettings {
         cx.notify();
     }
 
-    fn switch_core(&mut self, variant: CoreVariant, cx: &mut Context<Self>) {
-        self.changing_core = Some(variant);
+    fn switch_core(&mut self, core: ClashCore, cx: &Context<Self>) {
+        self.show_core_result();
+        self.changing_core = Some(core);
         self.core_result = None;
-        kit::run(
-            cx,
-            async move {
-                // Stale connections must not survive a core swap.
-                let _ = Handle::mihomo().close_all_connections().await;
-                feat::change_clash_core(variant.core_id()).await
-            },
-            move |view, result, cx| {
-                view.changing_core = None;
-                match result {
-                    Ok(()) => {
-                        view.config.selected_core = variant;
-                        view.core_result = Some(Ok(t!("settings.feedback.notifications.clash.changeSuccess")));
-                    }
-                    Err(err) => view.core_failed(
-                        format!("{}: {err:#}", t!("settings.feedback.notifications.clash.changeFailed")).into(),
-                    ),
+        self.version_job.cancel();
+        kit::run(cx, feat::change_clash_core(core), move |view, result, cx| {
+            view.changing_core = None;
+            view.show_core_result();
+            // The backend emits its own notice. Keep the full validation error in the dialog.
+            view.core_result = Some(match result {
+                Ok(()) => {
+                    view.set_selected_core(core);
+                    Ok(t!("settings.feedback.notifications.clash.changeSuccess"))
                 }
-                view.refresh(cx);
-            },
-        );
-        cx.notify();
+                Err(err) if CoreManager::core_was_changed(&err) => {
+                    view.set_selected_core(core);
+                    Err(format!("{err:#}").into())
+                }
+                Err(err) => Err(format!(
+                    "{} · {}\n{err:#}",
+                    core.display_name(),
+                    t!("settings.feedback.notifications.clash.changeFailed")
+                )
+                .into()),
+            });
+            view.refresh(cx);
+            view.refresh_cores(cx);
+        });
     }
 
-    fn download_core(&mut self, variant: CoreVariant, cx: &mut Context<Self>) {
+    fn start_transfer(&mut self, core: ClashCore, kind: TransferKind, cx: &mut Context<Self>) {
         if self.busy() {
             return;
         }
-        self.download_gen = self.download_gen.wrapping_add(1);
-        let generation = self.download_gen;
-        self.download = Some(CoreDownload {
-            variant,
+        self.show_core_result();
+        self.transfer = Some(CoreTransfer {
+            core,
+            kind,
             progress: DownloadProgress::default(),
             cancelling: false,
         });
@@ -521,40 +615,61 @@ impl CoreSettings {
         stream::run_download_stream(
             cx,
             move |events| async move {
-                feat::download_core(variant.core_id(), |event| {
+                let progress = |event| {
                     let _ = events.send(event);
-                })
-                .await
-            },
-            move |view, event, _| {
-                if generation != view.download_gen {
-                    return;
+                };
+                match kind {
+                    TransferKind::Download => feat::download_core(core, progress).await,
+                    TransferKind::Update => feat::upgrade_core(core, false, progress)
+                        .await
+                        .map(|report| report.upgraded),
                 }
-                if let Some(download) = view.download.as_mut() {
-                    download.progress.apply(&event);
+            },
+            |view, event, _| {
+                if let Some(transfer) = view.transfer.as_mut() {
+                    transfer.progress.apply(&event);
                 }
             },
             move |view, result, cx| {
-                if generation != view.download_gen {
-                    return;
-                }
-                view.download = None;
+                let Some(transfer) = view.transfer.take() else { return };
                 match result {
-                    Ok(true) => {
-                        view.installed.set_installed(variant, true);
-                        view.switch_core(variant, cx);
+                    Ok(true) if kind == TransferKind::Download && !transfer.cancelling => {
+                        if let Some(status) = view.cores.iter_mut().find(|status| status.core == core) {
+                            status.installed = true;
+                        }
+                        view.switch_core(core, cx);
+                        return;
                     }
-                    Ok(false) => view.core_result = Some(Ok(t!("shared.actions.cancel"))),
-                    Err(err) => view.core_failed(format!("{err:#}").into()),
+                    Ok(upgraded) if kind == TransferKind::Update => {
+                        view.checks.remove(&core);
+                        let message = if upgraded {
+                            t!("settings.feedback.notifications.clash.versionUpdated")
+                        } else {
+                            t!("settings.feedback.notifications.clash.alreadyLatestVersion")
+                        };
+                        view.core_result = Some(Ok(format!("{} · {message}", core.display_name()).into()));
+                    }
+                    Ok(_) => {}
+                    Err(err) => view.core_failed(format!("{}\n{err:#}", core.display_name()).into()),
                 }
+                if kind == TransferKind::Update && core == view.config.selected_core {
+                    view.version_job.cancel();
+                    view.core_version = None;
+                    view.refresh(cx);
+                }
+                view.refresh_cores(cx);
             },
         );
         cx.notify();
     }
 
     fn cancel_core_download(&mut self, cx: &mut Context<Self>) {
-        if let Some(download) = self.download.as_mut().filter(|d| !d.cancelling) {
-            download.cancelling = true;
+        if let Some(transfer) = self
+            .transfer
+            .as_mut()
+            .filter(|t| t.kind == TransferKind::Download && !t.cancelling)
+        {
+            transfer.cancelling = true;
             feat::cancel_core_download();
             cx.notify();
         }
@@ -576,30 +691,16 @@ impl CoreSettings {
             });
     }
 
-    fn upgrade_core(&mut self, cx: &mut Context<Self>) {
-        if self.busy() {
-            return;
-        }
-        self.core_result = None;
-        self.core_upgrade_job
-            .start(cx, feat::upgrade_core(false), |view, result, cx| {
-                match result {
-                    Ok(report) => {
-                        view.core_result = Some(Ok(if report.upgraded {
-                            t!("settings.feedback.notifications.clash.versionUpdated")
-                        } else {
-                            t!("settings.feedback.notifications.clash.alreadyLatestVersion")
-                        }))
-                    }
-                    Err(err) => view.core_failed(format!("{err:#}").into()),
-                }
-                view.refresh(cx);
-            });
-    }
-
     fn core_failed(&mut self, text: SharedString) {
         kit::error(text.clone());
         self.core_result = Some(Err(text));
+        self.show_core_result();
+    }
+
+    fn show_core_result(&self) {
+        if self.section == Section::Core {
+            self.scroll.set_offset(Default::default());
+        }
     }
 
     // ---- app updates ----
@@ -871,13 +972,8 @@ fn mode_label(state: &RunState) -> SharedString {
 }
 
 async fn load() -> anyhow::Result<Loaded> {
-    let verge = Config::verge().await.latest_arc();
+    let verge = Config::verge().await.data_arc();
     let config = CoreConfigSnapshot::from_verge(&verge);
-    let mut installed = CoreInstallStatus::default();
-    for variant in CoreVariant::ALL {
-        let present = variant.is_bundled() || feat::is_core_installed(variant.core_id()).unwrap_or(false);
-        installed.set_installed(variant, present);
-    }
     let diagnostics = tokio::task::spawn_blocking(|| {
         let diagnostic_text = crate::core::sysinfo::diagnostic_info();
         RuntimeDiagnosticsSnapshot {
@@ -893,7 +989,6 @@ async fn load() -> anyhow::Result<Loaded> {
     Ok(Loaded {
         state: RUN_STATE.state(),
         config,
-        installed,
         diagnostics,
     })
 }
@@ -1037,109 +1132,6 @@ impl CoreSettings {
         }
         card.child(actions)
             .when_some(result_line(&self.service_result, cx), |d, line| d.child(line))
-    }
-
-    fn core_card(&self, cx: &Context<Self>) -> Div {
-        let busy = self.busy();
-        let version = match &self.core_version {
-            Some(Ok(version)) => version.clone(),
-            Some(Err(err)) => format!("unavailable ({err})"),
-            None if self.state.as_ref().is_some_and(|s| s.mode != RunningMode::NotRunning) => "…".into(),
-            None => t!("home.components.systemInfo.badges.notRunning").to_string(),
-        };
-        let header = kit::row()
-            .justify_between()
-            .child(kit::heading(t!("settings.sections.clash.form.fields.clashCore")))
-            .child(
-                kit::row()
-                    .child(
-                        kit::button("core-upgrade", t!("shared.actions.upgrade"))
-                            .disabled(busy)
-                            .when(self.core_upgrade_job.busy(), kit::loading_button)
-                            .on_click(cx.listener(|view, _, _, cx| view.upgrade_core(cx))),
-                    )
-                    .child(
-                        kit::button("core-restart", t!("shared.actions.restart"))
-                            .disabled(busy)
-                            .when(self.core_restart_job.busy(), kit::loading_button)
-                            .on_click(cx.listener(|view, _, _, cx| view.restart_core(cx))),
-                    ),
-            );
-        let mut card = kit::card(cx).child(header).child(kit::muted(
-            format!("{}: {version}", t!("home.components.clashInfo.fields.coreVersion")),
-            cx,
-        ));
-        for (index, variant) in CoreVariant::ALL.into_iter().enumerate() {
-            let selected = variant == self.config.selected_core;
-            let installed = self.installed.is_installed(variant);
-            let accent = cx.theme().primary;
-            let hover = cx.theme().muted;
-            let detail = if installed {
-                format!("/{}", variant.core_id())
-            } else {
-                format!("/{} · not downloaded", variant.core_id())
-            };
-            let item = kit::row()
-                .id(("core-variant", index))
-                .justify_between()
-                .px_3()
-                .py_2()
-                .rounded(px(style::RADIUS_MD))
-                .border_1()
-                .border_color(if selected {
-                    accent.opacity(0.5)
-                } else {
-                    cx.theme().border
-                })
-                .when(selected, |d| d.bg(accent.opacity(0.08)))
-                .when(!selected && !busy, |d| {
-                    d.cursor_pointer()
-                        .hover(move |s| s.bg(hover))
-                        .on_click(cx.listener(move |view, _, _, cx| view.select_core(variant, cx)))
-                })
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .min_w_0()
-                        .child(div().font_weight(FontWeight::MEDIUM).child(variant.display_name()))
-                        .child(kit::muted(detail, cx)),
-                )
-                .child(if self.changing_core == Some(variant) {
-                    kit::muted(t!("settings.statuses.clash.restarting"), cx)
-                } else {
-                    badge(
-                        variant.chip_label(),
-                        if selected { accent } else { cx.theme().muted_foreground },
-                    )
-                });
-            card = card.child(item);
-        }
-        if let Some(download) = &self.download {
-            card = card.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .rounded(px(style::RADIUS_MD))
-                    .bg(cx.theme().muted)
-                    .child(format!(
-                        "{} · {}",
-                        t!("settings.modals.clashCore.download.title"),
-                        download.variant.display_name()
-                    ))
-                    .child(progress_block("core-download-progress", download.progress, cx))
-                    .child(
-                        kit::row().justify_end().child(
-                            kit::button("core-download-cancel", t!("shared.actions.cancel"))
-                                .when(download.cancelling, kit::loading_button)
-                                .on_click(cx.listener(|view, _, _, cx| view.cancel_core_download(cx))),
-                        ),
-                    ),
-            );
-        }
-        card.when_some(result_line(&self.core_result, cx), |d, line| d.child(line))
     }
 
     fn update_card(&self, cx: &Context<Self>) -> Div {
@@ -1369,7 +1361,7 @@ impl CoreSettings {
             )
             .child(
                 kit::button("app-restart", "Restart app")
-                    .disabled(self.lifecycle_job.busy())
+                    .disabled(self.lifecycle_job.busy() || self.busy())
                     .on_click(cx.listener(|view, _, _, cx| view.request(PendingConfirmation::RestartApp, cx))),
             )
     }
@@ -1390,11 +1382,11 @@ impl CoreSettings {
                 };
                 (service_label(op), message, op.is_destructive())
             }
-            PendingConfirmation::DownloadCore(variant) => (
+            PendingConfirmation::DownloadCore(core) => (
                 t!("settings.modals.clashCore.download.title"),
                 format::template(
                     &t!("settings.modals.clashCore.download.message"),
-                    &[("{{name}}", variant.display_name())],
+                    &[("{{name}}", core.display_name())],
                 )
                 .into(),
                 false,
@@ -1476,7 +1468,7 @@ impl Render for CoreSettings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let section = match self.section {
             Section::Core => kit::column()
-                .child(self.core_card(cx))
+                .child(self.core_card(window, cx))
                 .child(self.service_card(cx))
                 .child(self.runtime_card(cx))
                 .child(self.management_actions(cx)),
@@ -1490,10 +1482,12 @@ impl Render for CoreSettings {
         let content = div()
             .id(("core-settings-scroll", self.section as usize))
             .size_full()
-            .overflow_y_scrollbar()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .child(
                 kit::column()
-                    .px(px(4.))
+                    .pl(px(4.))
+                    .pr(px(14.))
                     .when_some(self.load_error.clone().filter(|_| self.state.is_some()), |d, err| {
                         d.child(kit::banner(Tone::Error, None, err, None, cx))
                     })
@@ -1505,7 +1499,7 @@ impl Render for CoreSettings {
             .overflow_hidden()
             .text_size(px(style::TEXT_MD))
             .text_color(cx.theme().foreground)
-            .child(content)
+            .child(kit::scroll_frame(content, &self.scroll).size_full())
             .when_some(self.pending, |d, pending| {
                 d.child(self.confirmation(pending, window, cx))
             })

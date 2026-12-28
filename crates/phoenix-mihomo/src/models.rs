@@ -54,6 +54,9 @@ macro_rules! string_enum {
                         Ok(match value {
                             $first_value => $name::$first_variant,
                             $($value => $name::$variant,)*
+                            // Other cores spell some names with different capitals, such as "Tcp".
+                            other if other.eq_ignore_ascii_case($first_value) => $name::$first_variant,
+                            $(other if other.eq_ignore_ascii_case($value) => $name::$variant,)*
                             other => $name::Unknown(other.to_owned()),
                         })
                     }
@@ -78,7 +81,8 @@ pub struct BaseConfig {
     pub redir_port: u16,
     pub tproxy_port: u16,
     pub mixed_port: u16,
-    pub tun: TunConfig,
+    /// With the actual state of the device in `enable`. Clash Rust does not report it.
+    pub tun: Option<TunConfig>,
     pub tuic_server: TuicServer,
     pub ss_config: String,
     pub vmess_config: String,
@@ -509,7 +513,22 @@ impl Display for TunStack {
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(default)]
 pub struct Groups {
+    #[serde(deserialize_with = "listed_or_named_groups")]
     pub proxies: Vec<Proxy>,
+}
+
+/// Mihomo and Clash Rust list the groups. Meow keys them by name, in no particular order.
+fn listed_or_named_groups<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Proxy>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Shape {
+        Listed(Vec<Proxy>),
+        Named(std::collections::BTreeMap<String, Proxy>),
+    }
+    Ok(match Shape::deserialize(deserializer)? {
+        Shape::Listed(groups) => groups,
+        Shape::Named(groups) => groups.into_values().collect(),
+    })
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -602,7 +621,13 @@ string_enum! {
         Fallback => "Fallback",
         URLTest => "URLTest",
         LoadBalance => "LoadBalance",
+        Smart => "Smart",
     }
+}
+
+/// Group types that accept a node choice through PUT /proxies/{name}.
+pub fn is_selectable_group_type(proxy_type: &str) -> bool {
+    matches!(proxy_type, "Selector" | "URLTest" | "Fallback")
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -850,6 +875,26 @@ string_enum! {
     }
 }
 
+/// Clash Rust and Meow send `null` for what they do not know, where Mihomo sends an empty value.
+fn or_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(deserializer: D) -> Result<T, D::Error> {
+    Ok(Option::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// Mihomo sends ports as text, Clash Rust and Meow as numbers.
+fn port_text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Port {
+        Text(String),
+        Number(u16),
+    }
+    Ok(match Option::deserialize(deserializer)? {
+        Some(Port::Text(port)) => port,
+        Some(Port::Number(port)) => port.to_string(),
+        None => String::new(),
+    })
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ConnectionMetaData {
@@ -859,9 +904,11 @@ pub struct ConnectionMetaData {
     pub connection_type: ConnectionType,
 
     #[serde(rename = "sourceIP")]
+    #[serde(deserialize_with = "or_default")]
     pub source_ip: String,
 
     #[serde(rename = "destinationIP")]
+    #[serde(deserialize_with = "or_default")]
     pub destination_ip: String,
 
     #[serde(rename = "sourceGeoIP")]
@@ -871,29 +918,45 @@ pub struct ConnectionMetaData {
     pub destination_geo_ip: Option<Vec<String>>,
 
     #[serde(rename = "sourceIPASN")]
+    #[serde(deserialize_with = "or_default")]
     pub source_ip_asn: String,
 
     #[serde(rename = "destinationIPASN")]
+    #[serde(deserialize_with = "or_default")]
     pub destination_ip_asn: String,
 
+    #[serde(deserialize_with = "port_text")]
     pub source_port: String,
+    #[serde(deserialize_with = "port_text")]
     pub destination_port: String,
 
     #[serde(rename = "inboundIP")]
+    #[serde(deserialize_with = "or_default")]
     pub inbound_ip: String,
 
+    #[serde(deserialize_with = "port_text")]
     pub inbound_port: String,
+    #[serde(deserialize_with = "or_default")]
     pub inbound_name: String,
+    #[serde(deserialize_with = "or_default")]
     pub inbound_user: String,
+    #[serde(deserialize_with = "or_default")]
     pub host: String,
     pub dns_mode: DNSMode,
+    #[serde(deserialize_with = "or_default")]
     pub uid: u32,
+    #[serde(deserialize_with = "or_default")]
     pub process: String,
+    #[serde(deserialize_with = "or_default")]
     pub process_path: String,
+    #[serde(deserialize_with = "or_default")]
     pub special_proxy: String,
+    #[serde(deserialize_with = "or_default")]
     pub special_rules: String,
+    #[serde(deserialize_with = "or_default")]
     pub remote_destination: String,
     pub dscp: u8,
+    #[serde(deserialize_with = "or_default")]
     pub sniff_host: String,
 }
 
@@ -919,10 +982,15 @@ pub struct TrafficConnection {
 #[serde(default, rename_all = "camelCase")]
 pub struct TrafficConnectionMetadata {
     #[serde(rename = "destinationIP")]
+    #[serde(deserialize_with = "or_default")]
     pub destination_ip: String,
+    #[serde(deserialize_with = "or_default")]
     pub host: String,
+    #[serde(deserialize_with = "or_default")]
     pub process: String,
+    #[serde(deserialize_with = "or_default")]
     pub process_path: String,
+    #[serde(deserialize_with = "or_default")]
     pub sniff_host: String,
 }
 
@@ -1022,7 +1090,48 @@ impl ConnectionManager {
 
 #[cfg(test)]
 mod tests {
-    use super::{Connections, TrafficConnectionFrame};
+    use super::{ConnectionType, Connections, Groups, Network, TrafficConnectionFrame};
+
+    #[test]
+    fn connections_and_groups_of_every_core_are_read() -> serde_json::Result<()> {
+        // Recorded from Clash Rust 0.14.1 and Meow 0.33.3.
+        for (frame, connection_type) in [
+            (
+                r#"{"downloadTotal":0,"uploadTotal":0,"connections":[{"id":"a","metadata":{"network":"Tcp",
+                "type":"HttpConnect","sourceIP":"127.0.0.1","sourcePort":59127,"destinationIP":null,"destinationPort":443,
+                "host":"example.com","asn":null,"country":null,"process":null,"processPath":null},"upload":0,"download":0,
+                "start":"2026-12-27T13:30:59.394876100Z","chains":["DIRECT"],"rule":"Match","rulePayload":"",
+                "routeDurationMs":21.9}],"memory":6828032,"recentFailures":[],"recentClosed":[]}"#,
+                ConnectionType::Unknown("HttpConnect".into()),
+            ),
+            (
+                r#"{"uploadTotal":0,"downloadTotal":0,"memory":24215552,"connections":[{"id":"a","metadata":{
+                "network":"tcp","type":"Https","sourceIP":"127.0.0.1","destinationIP":null,"sourcePort":59127,
+                "destinationPort":443,"host":"example.com","dnsMode":"normal","process":"","processPath":"","uid":null,
+                "dscp":0,"sourceGeoIP":[],"destinationGeoIP":[],"sniffHost":"","inboundName":"","inboundPort":0,
+                "specialProxy":"","rematchName":""},"upload":0,"download":0,"start":"2026-12-27T13:30:59Z",
+                "chains":["DIRECT"],"rule":"Match","rulePayload":""}]}"#,
+                ConnectionType::HTTPS,
+            ),
+        ] {
+            let connections = serde_json::from_str::<Connections>(frame)?
+                .connections
+                .unwrap_or_default();
+            let metadata = &connections[0].metadata;
+            assert_eq!(metadata.network, Network::TCP);
+            assert_eq!(metadata.connection_type, connection_type);
+            assert_eq!(metadata.source_port, "59127");
+            assert_eq!(metadata.destination_port, "443");
+            assert_eq!(metadata.destination_ip, "");
+            let traffic = serde_json::from_str::<TrafficConnectionFrame>(frame)?;
+            assert_eq!(traffic.connections.unwrap_or_default()[0].metadata.host, "example.com");
+        }
+
+        let listed: Groups = serde_json::from_str(r#"{"proxies":[{"name":"A"},{"name":"B"}]}"#)?;
+        let named: Groups = serde_json::from_str(r#"{"proxies":{"B":{"name":"B"},"A":{"name":"A"}}}"#)?;
+        assert_eq!(listed, named);
+        Ok(())
+    }
 
     #[test]
     fn a_traffic_frame_reads_what_the_full_frame_reads() -> Result<(), serde_json::Error> {

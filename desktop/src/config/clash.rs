@@ -12,6 +12,14 @@ use std::{
     str::FromStr as _,
 };
 
+/// Forgets the TUN device name that Clash Verge also uses by default, and that this app stored
+/// before it had its own. Two running devices cannot share a name.
+pub(crate) fn drop_default_tun_device(tun: &mut Mapping) {
+    if tun.get("device").and_then(Value::as_str) == Some("Mihomo") {
+        tun.remove("device");
+    }
+}
+
 #[derive(Default, Debug, Clone)]
 pub struct IClashTemp(pub Mapping);
 
@@ -39,6 +47,10 @@ impl IClashTemp {
                     && s.is_empty()
                 {
                     *s = "set-your-secret".into();
+                }
+
+                if let Some(Value::Mapping(tun)) = map.get_mut("tun") {
+                    drop_default_tun_device(tun);
                 }
 
                 Self(Self::guard(map))
@@ -163,13 +175,18 @@ impl IClashTemp {
             socks_port: Self::guard_socks_port(config),
             port: Self::guard_port(config),
             server: Self::guard_client_ctrl(config),
-            secret: config.get("secret").and_then(|value| match value {
-                Value::String(val_str) => Some(val_str.clone()),
-                Value::Bool(val_bool) => Some(val_bool.to_string()),
-                Value::Number(val_num) => Some(val_num.to_string()),
-                _ => None,
-            }),
+            secret: Self::controller_secret(config),
         }
+    }
+
+    /// The secret a core started with `config` expects from controller clients.
+    pub(crate) fn controller_secret(config: &Mapping) -> Option<String> {
+        config.get("secret").and_then(|value| match value {
+            Value::String(val_str) => Some(val_str.clone()),
+            Value::Bool(val_bool) => Some(val_bool.to_string()),
+            Value::Number(val_num) => Some(val_num.to_string()),
+            _ => None,
+        })
     }
 
     /// 容错读取当前代理模式。

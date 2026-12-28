@@ -125,13 +125,11 @@ impl Transfer {
             &m.remote_destination,
             &m.source_port,
             &m.destination_port,
-            &m.process,
-            &m.process_path,
+            self.process(),
             m.network.as_str(),
             m.connection_type.as_str(),
             &c.rule,
             &c.rule_payload,
-            &c.id,
         ]
         .into_iter()
         .chain(c.chains.iter().map(String::as_str))
@@ -1076,7 +1074,7 @@ impl Render for Connections {
             });
         page(
             t!("connections.page.title"),
-            self.toolbar(window.viewport_size().width.into(), cx),
+            self.toolbar(crate::ui::caption::viewport(window).width.into(), cx),
             body,
             cx,
         )
@@ -1138,6 +1136,25 @@ mod tests {
         Arc::get_mut(&mut item.connection).unwrap().metadata.host = "explicit.example.org".into();
         assert_eq!(item.host(), "explicit.example.org");
         assert!(item.matches(&Filter::plain("sniffed", false)));
+    }
+
+    #[test]
+    fn search_ignores_hidden_process_path_and_connection_id() {
+        let mut connection = Connection {
+            id: "deadbeef-0000-0000-0000-000000000000".into(),
+            ..Default::default()
+        };
+        connection.metadata.host = "www.reddit.com".into();
+        connection.metadata.process = "chrome.exe".into();
+        connection.metadata.process_path = r"C:\Users\Lumine\AppData\Local\Helium\chrome.exe".into();
+        let mut item = Transfer::received(Arc::new(connection), None, None);
+
+        assert!(!item.matches(&Filter::plain("lumine", false)));
+        assert!(!item.matches(&Filter::plain("deadbeef", false)));
+        assert!(item.matches(&Filter::plain("chrome", false)));
+
+        Arc::get_mut(&mut item.connection).unwrap().metadata.process.clear();
+        assert!(item.matches(&Filter::plain("helium", false)));
     }
 
     #[test]

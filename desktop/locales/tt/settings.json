@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "TUN Mode automatically disabled due to service unavailable",
-          "autoDisableFailed": "Failed to disable TUN Mode automatically"
+          "autoDisableFailed": "Failed to disable TUN Mode automatically",
+          "notStarted": "{{core}} TUN-ны башлатып җибәрә алмады һәм аннан башка эшли, шуңа күрә башка кушымталар якланмаган. Адаптерны яки DNS 53 портын башка программа куллана булырга мөмкин."
         }
       }
     },
@@ -313,17 +314,18 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "Port {{oldPort}} was in use, so this session runs on {{newPort}}. Your setting is unchanged and {{oldPort}} is retried on the next start.",
-        "automaticFallbackFailed": "Automatic mixed proxy port fallback failed: {{error}}"
+        "automaticFallbackFailed": "Automatic mixed proxy port fallback failed: {{error}}",
+        "sharedWithClashVerge": "Clash Verge is open and set to the same proxy port ({{port}}). Change the port in one of the apps so both can run."
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "Рәсми версия",
-        "alpha": "Альфа-версия"
-      },
+      "notDownloaded": "Йөкләнмәгән",
+      "versionUnknown": "Версияне ачыклап булмый",
+      "checkFailed": "Яңартуларны тикшереп булмады",
+      "bundledMissing": "Mihomo табылмады. Clash Phoenix кушымтасын яңадан урнаштырыгыз.",
       "download": {
         "title": "Ядроны йөкләү",
-        "message": "{{name}} кушымта белән бергә килми, куллану алдыннан аны йөкләргә кирәк.",
+        "message": "{{name}} ядросын йөкләп, аңа күчәргәме? Күчү алдыннан Phoenix профилегезне яңа ядро белән тикшерәчәк.",
         "confirm": "Йөкләү"
       }
     },
@@ -492,6 +494,8 @@
     "update": {
       "title": "Яңа версия v{{version}}",
       "manual": "Бу җыелма кулдан яңартуны куллана.",
+      "connecting": "Тоташу бара…",
+      "installing": "Урнаштырыла…",
       "actions": {
         "goToRelease": "Релизлар битенә күчү",
         "update": "Яңарту"
@@ -769,7 +773,7 @@
         "alreadyLatestVersion": "Сез инде ядроның соңгы версиясен кулланасыз",
         "changeSuccess": "Ядро уңышлы алыштырылды",
         "changeFailed": "Ядро алыштыру уңышсыз булды",
-        "coreFallback": "Mihomo Alpha инде кушымта белән бергә килми, шуңа күрә Mihomo ядросына күчерелде. Аны йөкләү өчен Clash ядросы көйләүләрендә яңадан сайлагыз.",
+        "coreFallback": "Сайланган ядро табылмады. Phoenix Mihomo ядросына күчте. Элекке ядроны яңадан йөкләү өчен, аны «Clash ядросы» көйләүләрендә сайлагыз.",
         "geoDataUpdated": "GeoData яңартылды"
       },
       "clashService": {
@@ -787,7 +791,10 @@
   },
   "statuses": {
     "clash": {
-      "restarting": "Restarting Core..."
+      "switching": "Ядро алыштырыла…",
+      "downloading": "Йөкләнә…",
+      "updating": "Яңартыла…",
+      "restarting": "Ядро яңадан эшләтеп җибәрелә…"
     },
     "clashService": {
       "installing": "Хезмәт урнаштырыла...",

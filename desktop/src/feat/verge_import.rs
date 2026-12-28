@@ -1,6 +1,6 @@
 use crate::{
     config::{
-        Config, IProfiles, IVerge, mihomo_yaml,
+        ClashCore, Config, IProfiles, IVerge, mihomo_yaml,
         profiles::{self, PROFILE_WRITE_LOCK, load_profiles},
         with_encryption,
     },
@@ -138,7 +138,7 @@ pub async fn write_clash_verge_import_marker() -> Result<()> {
 pub(crate) fn prepare_imported_verge(
     raw_yaml: &str,
     current: &IVerge,
-    is_core_installed: impl Fn(&str) -> bool,
+    is_core_installed: impl Fn(ClashCore) -> bool,
 ) -> Result<IVerge> {
     let value: Value = serde_yaml_ng::from_str(raw_yaml).context("failed to parse Clash Verge verge.yaml")?;
     let mut map = match value {
@@ -176,10 +176,10 @@ pub(crate) fn prepare_imported_verge(
     let selected_core = imported
         .clash_core
         .as_deref()
-        .map(str::trim)
-        .filter(|core| IVerge::VALID_CLASH_CORES.contains(core) && is_core_installed(core))
-        .unwrap_or(IVerge::BUNDLED_CLASH_CORE);
-    next.clash_core = Some(selected_core.into());
+        .and_then(ClashCore::from_id)
+        .filter(|core| is_core_installed(*core))
+        .unwrap_or(ClashCore::BUNDLED);
+    next.clash_core = Some(selected_core.id().into());
 
     Ok(next)
 }
@@ -204,6 +204,7 @@ pub(crate) fn prepare_imported_clash_config(raw_yaml: &str, current: &Mapping) -
     match map.get_mut("tun") {
         Some(Value::Mapping(tun)) => {
             tun.insert(Value::from("enable"), Value::Bool(false));
+            crate::config::drop_default_tun_device(tun);
         }
         Some(_) | None => {
             let mut tun = current
@@ -314,7 +315,7 @@ fn prepare_settings_stage(
     target_dir: &Path,
     current_verge: &IVerge,
     current_clash: &Mapping,
-    is_core_installed: impl Fn(&str) -> bool,
+    is_core_installed: impl Fn(ClashCore) -> bool,
     new_files: &mut Vec<(PathBuf, Vec<u8>)>,
     replace_files: &mut Vec<(PathBuf, Vec<u8>)>,
 ) -> Result<(Option<IVerge>, bool)> {
@@ -402,7 +403,7 @@ fn prepare_import_from_dirs(
     current_verge: &IVerge,
     current_clash: &Mapping,
     options: ClashVergeImportOptions,
-    is_core_installed: impl Fn(&str) -> bool,
+    is_core_installed: impl Fn(ClashCore) -> bool,
 ) -> Result<PreparedImport> {
     if !source_dir.is_dir() {
         bail!("Clash Verge data folder was not found");
@@ -778,14 +779,14 @@ backup_dir: /somewhere/else
         assert_eq!(without_alpha.webdav_password.as_deref(), Some("phoenix-pass"));
         assert_eq!(without_alpha.webdav_accept_invalid_certs, None);
         assert_eq!(without_alpha.backup_dir, None);
-        assert_eq!(without_alpha.clash_core.as_deref(), Some(IVerge::BUNDLED_CLASH_CORE));
+        assert_eq!(without_alpha.clash_core.as_deref(), Some(ClashCore::BUNDLED.id()));
 
-        let with_alpha = prepare_imported_verge(verge_yaml, &current, |core| core == "verge-mihomo-alpha")?;
-        assert_eq!(with_alpha.clash_core.as_deref(), Some("verge-mihomo-alpha"));
+        let with_alpha = prepare_imported_verge(verge_yaml, &current, |core| core == ClashCore::MihomoAlpha)?;
+        assert_eq!(with_alpha.clash_core.as_deref(), Some("phoenix-mihomo-alpha"));
 
         let invalid_core_yaml = "clash_core: totally-unknown-core\n";
         let fallback = prepare_imported_verge(invalid_core_yaml, &current, |_| true)?;
-        assert_eq!(fallback.clash_core.as_deref(), Some(IVerge::BUNDLED_CLASH_CORE));
+        assert_eq!(fallback.clash_core.as_deref(), Some(ClashCore::BUNDLED.id()));
         Ok(())
     }
 

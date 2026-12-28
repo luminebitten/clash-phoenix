@@ -79,6 +79,11 @@ jobs:
           pattern: native-*-{windows-msvc,linux-gnu,linux-gnueabihf}
           path: packages
           merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ steps.source.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: mihomo-version
       # Building the feed fails when any Windows or Linux package is missing.
       - name: Sign update packages and build the feed
         env:
@@ -98,6 +103,8 @@ jobs:
           subject-path: packages/*
       - name: Upload release assets
         run: gh release upload "$RELEASE_TAG" packages/* --clobber
+      - name: Record the bundled Mihomo version
+        run: node scripts/ci/sync-mihomo-version.mjs --version "$(< mihomo-version.txt)"
       - name: Group changelog platforms
         run: bash scripts/release/group-platforms.sh
       - name: Fetch UPDATE logs

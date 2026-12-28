@@ -30,16 +30,11 @@ fn path_entry_exists_without_follow(path: &Path) -> std::io::Result<bool> {
 #[cfg(target_os = "macos")]
 static MACOS_SERVICE_INSTALL_MARKERS: LazyLock<Vec<String>> = LazyLock::new(|| {
     vec![
-        format!(
-            "/Library/LaunchDaemons/{}.plist",
-            clash_verge_service_ipc::MACOS_SERVICE_ID
-        ),
+        format!("/Library/LaunchDaemons/{}.plist", phoenix_service::MACOS_SERVICE_ID),
         format!(
             "/Library/PrivilegedHelperTools/{}.bundle",
-            clash_verge_service_ipc::MACOS_SERVICE_ID
+            phoenix_service::MACOS_SERVICE_ID
         ),
-        "/Library/LaunchDaemons/io.github.clashverge.helper.plist".to_owned(),
-        "/Library/PrivilegedHelperTools/io.github.clashverge.helper".to_owned(),
     ]
 });
 
@@ -64,7 +59,7 @@ fn open_registered_service() -> Result<Option<windows_service::service::Service>
     const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
     let manager = WindowsServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
     match manager.open_service(
-        clash_verge_service_ipc::WINDOWS_SERVICE_NAME,
+        phoenix_service::WINDOWS_SERVICE_NAME,
         ServiceAccess::QUERY_STATUS | ServiceAccess::QUERY_CONFIG,
     ) {
         Ok(service) => Ok(Some(service)),
@@ -112,11 +107,9 @@ pub(crate) fn service_stop_reason() -> Result<Option<&'static str>> {
 pub(crate) fn trusted_service_evidence() -> Result<bool> {
     // Without systemd, the installer registers an OpenRC script instead of a unit.
     if !Path::new("/run/systemd/system").exists() && Path::new("/run/openrc").exists() {
-        return Ok(Path::new("/etc/init.d")
-            .join(clash_verge_service_ipc::SERVICE_SLUG)
-            .exists());
+        return Ok(Path::new("/etc/init.d").join(phoenix_service::SERVICE_SLUG).exists());
     }
-    let unit = format!("{}.service", clash_verge_service_ipc::SERVICE_SLUG);
+    let unit = format!("{}.service", phoenix_service::SERVICE_SLUG);
     let output = StdCommand::new("systemctl")
         .args(["show", "--property=LoadState", "--value", &unit])
         .output()
@@ -190,7 +183,7 @@ fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
 
     let uninstall_path =
-        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-verge-service-uninstall.exe")))?;
+        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-phoenix-service-uninstall.exe")))?;
 
     let status = run_maybe_elevated(&uninstall_path, true)?;
     ensure_uninstall_success(&status)
@@ -201,7 +194,7 @@ fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
 
     let uninstall_path =
-        uninstaller_tool_path(|| Ok(std::env::current_exe()?.with_file_name("clash-verge-service-uninstall")))?;
+        uninstaller_tool_path(|| Ok(std::env::current_exe()?.with_file_name("clash-phoenix-service-uninstall")))?;
 
     let elevator = crate::utils::help::linux_elevator();
     let status = if linux_running_as_root() {
@@ -246,7 +239,7 @@ fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
 
     let uninstall_path =
-        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-verge-service-uninstall")))?;
+        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-phoenix-service-uninstall")))?;
 
     let uninstall_shell: String = uninstall_path.to_string_lossy().into_owned();
 
@@ -266,15 +259,15 @@ fn uninstall_service() -> Result<()> {
 }
 
 fn install_service() -> Result<()> {
-    use crate::config::IVerge;
+    use crate::config::ClashCore;
 
     let mut cores = Vec::new();
-    for core in IVerge::VALID_CLASH_CORES {
+    for core in ClashCore::ALL {
         let path = dirs::clash_core_path(core)?;
         // A core that was never downloaded has nothing to approve.
-        if *core == IVerge::BUNDLED_CLASH_CORE || path.is_file() {
-            cores.push(clash_verge_service_ipc::management::CoreSource {
-                name: format!("{core}{}", std::env::consts::EXE_SUFFIX),
+        if core.is_bundled() || path.is_file() {
+            cores.push(phoenix_service::management::CoreSource {
+                name: format!("{}{}", core.id(), std::env::consts::EXE_SUFFIX),
                 path,
             });
         }
@@ -282,8 +275,8 @@ fn install_service() -> Result<()> {
     invoke_service_install(&cores, false)
 }
 
-fn invoke_service_install(cores: &[clash_verge_service_ipc::management::CoreSource], core_only: bool) -> Result<()> {
-    let name = format!("clash-verge-service-install{}", std::env::consts::EXE_SUFFIX);
+fn invoke_service_install(cores: &[phoenix_service::management::CoreSource], core_only: bool) -> Result<()> {
+    let name = format!("clash-phoenix-service-install{}", std::env::consts::EXE_SUFFIX);
     #[cfg(target_os = "linux")]
     let installer = std::env::current_exe()?.with_file_name(&name);
     #[cfg(not(target_os = "linux"))]
@@ -293,7 +286,7 @@ fn invoke_service_install(cores: &[clash_verge_service_ipc::management::CoreSour
     let gid = Some(unsafe { libc::getgid() });
     #[cfg(windows)]
     let gid = None;
-    clash_verge_service_ipc::management::install(
+    phoenix_service::management::install(
         &installer,
         cores,
         core_only,
@@ -312,7 +305,7 @@ fn invoke_service_install(cores: &[clash_verge_service_ipc::management::CoreSour
 pub fn stage_approved_core(core_path: &Path) -> Result<()> {
     tokio::task::block_in_place(|| {
         invoke_service_install(
-            &[clash_verge_service_ipc::management::CoreSource {
+            &[phoenix_service::management::CoreSource {
                 name: core_path
                     .file_name()
                     .context("core has no filename")?
@@ -333,13 +326,12 @@ pub async fn ensure_approved_core(core_path: &Path) -> Result<()> {
         .to_string_lossy()
         .into_owned();
     let source = core_path.to_path_buf();
-    let sha256 =
-        tokio::task::spawn_blocking(move || clash_verge_service_ipc::management::sha256_file(&source)).await??;
-    let required = [clash_verge_service_ipc::CoreRequirement {
+    let sha256 = tokio::task::spawn_blocking(move || phoenix_service::management::sha256_file(&source)).await??;
+    let required = [phoenix_service::CoreRequirement {
         name,
         sha256: Some(sha256),
     }];
-    if clash_verge_service_ipc::inspect_installation(&required)
+    if phoenix_service::inspect_installation(&required)
         .await
         .is_ok_and(|status| status.satisfies(&required))
     {
@@ -358,16 +350,4 @@ pub(crate) fn run_privileged_service_action(action: PendingAction) -> Result<()>
         PendingAction::ForceReinstall => (install_service, "force reinstall service"),
     };
     tokio::task::block_in_place(operation).with_context(|| format!("{label} failed"))
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-    #[test]
-    fn legacy_socket_alone_is_not_install_evidence() {
-        assert!(
-            !super::MACOS_SERVICE_INSTALL_MARKERS
-                .iter()
-                .any(|marker| marker == "/tmp/verge/clash-verge-service.sock")
-        );
-    }
 }

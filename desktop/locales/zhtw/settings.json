@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "由於服務不可使用，虛擬網路介面卡模式已自動停用",
-          "autoDisableFailed": "自動停用虛擬網路介面卡模式失敗"
+          "autoDisableFailed": "自動停用虛擬網路介面卡模式失敗",
+          "notStarted": "{{core}} 無法啟動 TUN，目前在沒有 TUN 的情況下執行，其他應用程式的流量不受保護。網路卡或 DNS 連接埠 53 可能被其他程式佔用。"
         }
       }
     },
@@ -313,17 +314,18 @@
         "saved": "連結埠設定已儲存",
         "saveFailed": "連結埠設定儲存失敗",
         "automaticFallback": "連結埠 {{oldPort}} 已被佔用，本次執行改用 {{newPort}}。設定未變更，下次啟動會重新嘗試 {{oldPort}}。",
-        "automaticFallbackFailed": "混合代理連結埠自動切換失敗：{{error}}"
+        "automaticFallbackFailed": "混合代理連結埠自動切換失敗：{{error}}",
+        "sharedWithClashVerge": "Clash Verge 正在執行，且使用相同的代理連結埠（{{port}}）。請在其中一個應用程式中變更連結埠，以便同時執行。"
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "正式版",
-        "alpha": "預覽版"
-      },
+      "notDownloaded": "尚未下載",
+      "versionUnknown": "無法取得版本",
+      "checkFailed": "檢查更新失敗",
+      "bundledMissing": "找不到 Mihomo。請重新安裝 Clash Phoenix。",
       "download": {
         "title": "下載內核",
-        "message": "{{name}} 內核未隨應用程式內建，需要下載後才能使用。",
+        "message": "要下載並切換至 {{name}} 嗎？切換前，Phoenix 會先用新內核檢查目前的設定檔。",
         "confirm": "下載"
       }
     },
@@ -492,6 +494,8 @@
     "update": {
       "title": "新版本 v{{version}}",
       "manual": "目前建置使用手動更新。",
+      "connecting": "正在連線…",
+      "installing": "正在安裝…",
       "actions": {
         "goToRelease": "前往發佈頁面",
         "update": "更新"
@@ -769,7 +773,7 @@
         "alreadyLatestVersion": "已經是最新內核版本",
         "changeSuccess": "內核切換成功",
         "changeFailed": "無法切換內核",
-        "coreFallback": "Mihomo Alpha 內核不再隨應用程式內建，已切換回 Mihomo 內核。如需繼續使用，請在 Clash 內核設定中重新選擇並下載。",
+        "coreFallback": "找不到所選的內核，已切換至 Mihomo。如需重新下載，請在設定的「Clash 內核」中選取原本的內核。",
         "geoDataUpdated": "已更新 GeoData"
       },
       "clashService": {
@@ -787,6 +791,9 @@
   },
   "statuses": {
     "clash": {
+      "switching": "正在切換…",
+      "downloading": "正在下載…",
+      "updating": "正在更新…",
       "restarting": "內核重啟中..."
     },
     "clashService": {

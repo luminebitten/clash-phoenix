@@ -224,7 +224,10 @@ impl ProfilesPage {
         match &mut self.active_view {
             ActiveView::List => {}
             ActiveView::CodeEditor(ed) => ed.doc.sync_pending(!ed.target.is_read_only(), window, cx),
-            ActiveView::SequenceEditor(seq) => seq.doc.sync_pending(false, window, cx),
+            ActiveView::SequenceEditor(seq) => {
+                seq.doc.sync_pending(false, window, cx);
+                seq.sync_group_inputs(window, cx);
+            }
         }
         if let Some(ProfilesModal::Form(form)) = self.modal.as_mut() {
             form.sync_pending(window, cx);
@@ -342,7 +345,7 @@ impl ProfilesPage {
             .when(self.import_job.busy(), kit::loading_button)
             .on_click(cx.listener(|this, _, window, cx| this.import_url_profile(window, cx)));
 
-        let nodes_btn = if window.viewport_size().width < px(740.) {
+        let nodes_btn = if crate::ui::caption::viewport(window).width < px(740.) {
             kit::icon_button(
                 "profiles-add-nodes",
                 kit::ButtonIcon::Regular("LinkRounded", theme.foreground),

@@ -174,37 +174,86 @@
     "groupsEditor": {
       "title": "Editar grupos de proxy",
       "errors": {
-        "nameRequired": "Nome do grupo obrigatório",
-        "nameExists": "O nome do grupo já existe",
-        "membersRequired": "Escolha pelo menos um proxy ou provedor, ou inclua todos eles"
+        "nameRequired": "Digite um nome",
+        "nameExists": "Este nome já está em uso",
+        "nameInRules": "As regras usam {{name}}, por isso não é possível renomear",
+        "membersRequired": "Escolha pelo menos um membro ou inclua todos os nós"
       },
       "fields": {
-        "type": "Tipo de grupo",
-        "name": "Nome do grupo",
-        "icon": "Ícone do grupo de proxy",
-        "proxies": "Usar proxies",
-        "provider": "Usar provedor",
-        "healthCheckUrl": "URL de verificação de saúde",
+        "type": "Tipo",
+        "name": "Nome",
+        "icon": "Ícone (URL)",
+        "provider": "Provedores",
+        "healthCheckUrl": "URL de teste",
         "expectedStatus": "Status esperado",
-        "interval": "Intervalo",
-        "maxFailedTimes": "Máximo de falhas",
-        "interfaceName": "Nome da interface",
+        "interval": "Testar a cada",
+        "maxFailedTimes": "Falhas antes de testar de novo",
+        "interfaceName": "Interface de rede",
         "routingMark": "Marca de roteamento",
-        "filter": "Filtro",
-        "excludeFilter": "Filtro de exclusão",
-        "excludeType": "Tipo de exclusão",
-        "includeAll": "Incluir todos os proxies e provedores",
-        "includeAllProxies": "Incluir todos os proxies",
-        "includeAllProviders": "Incluir todos os provedores"
+        "filter": "Apenas nomes que combinem",
+        "excludeFilter": "Exceto nomes que combinem",
+        "excludeType": "Deixar de fora estes tipos de nó",
+        "includeAll": "Incluir todos os nós",
+        "includeAllProxies": "Incluir todos os nós do próprio perfil",
+        "includeAllProviders": "Incluir todos os nós dos provedores"
       },
       "toggles": {
-        "lazy": "Lazy",
+        "lazy": "Testar apenas enquanto o grupo estiver em uso",
         "disableUdp": "Desativar UDP",
-        "hidden": "Oculto"
+        "hidden": "Ocultar na página Proxies"
       },
       "actions": {
-        "prepend": "Adicionar grupo no início",
-        "append": "Adicionar grupo no fim"
+        "new": "Novo grupo",
+        "back": "Todos os grupos",
+        "reset": "Desfazer todas as alterações deste grupo",
+        "moveUp": "Mover para cima",
+        "moveDown": "Mover para baixo"
+      },
+      "badges": {
+        "added": "Adicionado",
+        "edited": "Editado"
+      },
+      "types": {
+        "select": "Escolha manual",
+        "url-test": "Nó mais rápido",
+        "fallback": "Primeiro que funcionar",
+        "load-balance": "Carga compartilhada",
+        "smart": "Smart",
+        "relay": "Cadeia"
+      },
+      "tabs": {
+        "members": "Membros",
+        "usedIn": "Usado em",
+        "options": "Opções"
+      },
+      "sections": {
+        "test": "Teste de conexão",
+        "other": "Outros ajustes"
+      },
+      "members": {
+        "groups": "Grupos",
+        "builtin": "Integrados",
+        "nodes": "Nós",
+        "selectAll": "Selecionar tudo",
+        "chosen": "Selecionados ({{count}})",
+        "missing": "Não está mais no perfil"
+      },
+      "notes": {
+        "empty": "Ainda não há grupos.",
+        "deleted": "Este grupo será removido ao salvar.",
+        "nameLocked": "O nome vem do perfil.",
+        "unavailable": "Indisponível no núcleo atual",
+        "smartFallback": "O núcleo atual usa o nó mais rápido em vez disso.",
+        "includeAll": "Nós adicionados ao perfil depois entram automaticamente.",
+        "matches": "{{count}} de {{total}} nós correspondem",
+        "usedIn": "Marque os grupos que devem oferecer {{name}} como opção.",
+        "noMembers": "Nada selecionado ainda.",
+        "loop": "Criaria um ciclo"
+      },
+      "position": {
+        "label": "Posição na lista",
+        "first": "Primeiro",
+        "last": "Último"
       }
     },
     "editor": {

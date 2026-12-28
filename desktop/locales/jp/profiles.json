@@ -174,37 +174,86 @@
     "groupsEditor": {
       "title": "プロキシグループを編集",
       "errors": {
-        "nameRequired": "プロキシグループ名は必須です",
-        "nameExists": "プロキシグループ名はすでに存在します",
-        "membersRequired": "プロキシまたはプロバイダーを少なくとも 1 つ選択するか、すべて含めるを有効にしてください"
+        "nameRequired": "名前を入力してください",
+        "nameExists": "この名前はすでに使われています",
+        "nameInRules": "ルールが {{name}} を使っているため、名前を変更できません",
+        "membersRequired": "メンバーを1つ以上選ぶか、すべてのノードを含めてください"
       },
       "fields": {
-        "type": "プロキシグループタイプ",
-        "name": "プロキシグループ名",
-        "icon": "プロキシグループアイコン",
-        "proxies": "プロキシを導入",
-        "provider": "プロキシプロバイダーを導入",
-        "healthCheckUrl": "ヘルスチェックURL",
-        "expectedStatus": "期待するステータスコード",
-        "interval": "チェック間隔",
-        "maxFailedTimes": "最大失敗回数",
-        "interfaceName": "出力インターフェース",
+        "type": "タイプ",
+        "name": "名前",
+        "icon": "アイコン (URL)",
+        "provider": "プロバイダー",
+        "healthCheckUrl": "テストURL",
+        "expectedStatus": "期待するステータス",
+        "interval": "テスト間隔",
+        "maxFailedTimes": "再テストまでの失敗回数",
+        "interfaceName": "ネットワークインターフェース",
         "routingMark": "ルーティングマーク",
-        "filter": "ノードをフィルタリング",
-        "excludeFilter": "除外ノード",
-        "excludeType": "除外ノードタイプ",
-        "includeAll": "すべての出力プロキシ、プロキシプロバイダーを導入",
-        "includeAllProxies": "すべての出力プロキシを導入",
-        "includeAllProviders": "すべてのプロキシプロバイダーを導入"
+        "filter": "一致する名前のみ",
+        "excludeFilter": "一致する名前を除外",
+        "excludeType": "除外するノードタイプ",
+        "includeAll": "すべてのノードを含める",
+        "includeAllProxies": "プロファイル自体のノードをすべて含める",
+        "includeAllProviders": "プロバイダーのノードをすべて含める"
       },
       "toggles": {
-        "lazy": "遅延モード",
+        "lazy": "このグループの使用中のみテストする",
         "disableUdp": "UDPを無効にする",
-        "hidden": "プロキシグループを隠す"
+        "hidden": "プロキシページで非表示にする"
       },
       "actions": {
-        "prepend": "前置プロキシグループを追加",
-        "append": "後置プロキシグループを追加"
+        "new": "新しいグループ",
+        "back": "すべてのグループ",
+        "reset": "このグループの変更をすべて元に戻す",
+        "moveUp": "上へ移動",
+        "moveDown": "下へ移動"
+      },
+      "badges": {
+        "added": "追加",
+        "edited": "変更"
+      },
+      "types": {
+        "select": "手動選択",
+        "url-test": "最速ノード",
+        "fallback": "最初に動くノード",
+        "load-balance": "負荷分散",
+        "smart": "Smart",
+        "relay": "チェーン"
+      },
+      "tabs": {
+        "members": "メンバー",
+        "usedIn": "使用先",
+        "options": "オプション"
+      },
+      "sections": {
+        "test": "接続テスト",
+        "other": "その他の設定"
+      },
+      "members": {
+        "groups": "グループ",
+        "builtin": "組み込み",
+        "nodes": "ノード",
+        "selectAll": "すべて選択",
+        "chosen": "選択済み ({{count}})",
+        "missing": "プロファイルに存在しません"
+      },
+      "notes": {
+        "empty": "グループはまだありません。",
+        "deleted": "このグループは保存時に削除されます。",
+        "nameLocked": "この名前はプロファイルで定義されています。",
+        "unavailable": "現在のコアでは利用できません",
+        "smartFallback": "現在のコアでは代わりに最速ノードを使います。",
+        "includeAll": "後からプロファイルに追加されたノードも自動で含まれます。",
+        "matches": "{{total}} 件中 {{count}} 件のノードが一致",
+        "usedIn": "{{name}} を選択肢に含めるグループにチェックを入れてください。",
+        "noMembers": "まだ何も選択されていません。",
+        "loop": "循環が発生します"
+      },
+      "position": {
+        "label": "一覧での位置",
+        "first": "先頭",
+        "last": "末尾"
       }
     },
     "editor": {

@@ -174,37 +174,86 @@
     "groupsEditor": {
       "title": "Proxy-Gruppen bearbeiten",
       "errors": {
-        "nameRequired": "Der Proxy-Gruppenname darf nicht leer sein",
-        "nameExists": "Der Proxy-Gruppenname existiert bereits",
-        "membersRequired": "Wählen Sie mindestens einen Proxy oder Anbieter aus oder beziehen Sie alle ein"
+        "nameRequired": "Namen eingeben",
+        "nameExists": "Dieser Name ist bereits vergeben",
+        "nameInRules": "Regeln verwenden {{name}}, daher ist Umbenennen nicht möglich",
+        "membersRequired": "Mindestens ein Mitglied wählen oder alle Knoten aufnehmen"
       },
       "fields": {
-        "type": "Proxy-Gruppentyp",
-        "name": "Proxy-Gruppenname",
-        "icon": "Proxy-Gruppen-Symbol",
-        "proxies": "Proxy einführen",
-        "provider": "Proxy-Sammlung einführen",
-        "healthCheckUrl": "URL für Gesundheitstest",
-        "expectedStatus": "Erwarteter Statuscode",
-        "interval": "Prüfintervall",
-        "maxFailedTimes": "Maximale Anzahl fehlgeschlagener Versuche",
-        "interfaceName": "Ausgangsschnittstelle",
-        "routingMark": "Routierungsmarkierung",
-        "filter": "Knoten filtern",
-        "excludeFilter": "Knoten ausschließen",
-        "excludeType": "Typ der auszuschließenden Knoten",
-        "includeAll": "Alle Ausgangsproxy und Proxy-Sammlungen einführen",
-        "includeAllProxies": "Alle Ausgangsproxy einführen",
-        "includeAllProviders": "Alle Proxy-Sammlungen einführen"
+        "type": "Typ",
+        "name": "Name",
+        "icon": "Symbol (URL)",
+        "provider": "Anbieter",
+        "healthCheckUrl": "Test-URL",
+        "expectedStatus": "Erwarteter Status",
+        "interval": "Testen alle",
+        "maxFailedTimes": "Fehler bis zum neuen Test",
+        "interfaceName": "Netzwerkschnittstelle",
+        "routingMark": "Routing-Markierung",
+        "filter": "Nur passende Namen",
+        "excludeFilter": "Ohne passende Namen",
+        "excludeType": "Diese Knotentypen auslassen",
+        "includeAll": "Alle Knoten aufnehmen",
+        "includeAllProxies": "Alle Knoten dieses Profils aufnehmen",
+        "includeAllProviders": "Alle Knoten von Anbietern aufnehmen"
       },
       "toggles": {
-        "lazy": "Lazy-Status",
+        "lazy": "Nur testen, wenn die Gruppe aktiv ist",
         "disableUdp": "UDP deaktivieren",
-        "hidden": "Proxy-Gruppe ausblenden"
+        "hidden": "Auf Proxy-Seite ausblenden"
       },
       "actions": {
-        "prepend": "Vorherige Proxy-Gruppe hinzufügen",
-        "append": "Nachfolgende Proxy-Gruppe hinzufügen"
+        "new": "Neue Gruppe",
+        "back": "Alle Gruppen",
+        "reset": "Änderungen an dieser Gruppe verwerfen",
+        "moveUp": "Nach oben",
+        "moveDown": "Nach unten"
+      },
+      "badges": {
+        "added": "Neu",
+        "edited": "Geändert"
+      },
+      "types": {
+        "select": "Manuelle Wahl",
+        "url-test": "Schnellster Knoten",
+        "fallback": "Erster verfügbarer",
+        "load-balance": "Geteilte Last",
+        "smart": "Smart",
+        "relay": "Kette"
+      },
+      "tabs": {
+        "members": "Mitglieder",
+        "usedIn": "Genutzt in",
+        "options": "Optionen"
+      },
+      "sections": {
+        "test": "Verbindungstest",
+        "other": "Weitere Optionen"
+      },
+      "members": {
+        "groups": "Gruppen",
+        "builtin": "Integriert",
+        "nodes": "Knoten",
+        "selectAll": "Alle wählen",
+        "chosen": "Gewählt ({{count}})",
+        "missing": "Nicht mehr im Profil"
+      },
+      "notes": {
+        "empty": "Es gibt noch keine Gruppen.",
+        "deleted": "Diese Gruppe wird beim Speichern entfernt.",
+        "nameLocked": "Der Name stammt aus dem Profil.",
+        "unavailable": "Im aktuellen Kern nicht verfügbar",
+        "smartFallback": "Der aktuelle Kern nutzt stattdessen den schnellsten Knoten.",
+        "includeAll": "Später zum Profil hinzugefügte Knoten kommen von selbst dazu.",
+        "matches": "{{count}} von {{total}} Knoten passen",
+        "usedIn": "Wähle die Gruppen, die {{name}} zur Auswahl anbieten sollen.",
+        "noMembers": "Noch nichts ausgewählt.",
+        "loop": "Würde eine Schleife erzeugen"
+      },
+      "position": {
+        "label": "Platz in der Liste",
+        "first": "Anfang",
+        "last": "Ende"
       }
     },
     "editor": {

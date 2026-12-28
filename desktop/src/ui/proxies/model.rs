@@ -4,6 +4,7 @@ use crate::enhance::proxy_chain::PREFIX as CHAIN_NODE_PREFIX;
 use crate::feat::latency::{self, Probe};
 use crate::ui::locale::t;
 use crate::ui::search::Filter as SearchFilter;
+pub(in crate::ui) use phoenix_mihomo::models::is_selectable_group_type;
 use phoenix_mihomo::proxy_view::{
     ProxyCapabilities, ProxyGroupView, ProxyMemberRef, ProxyMemberUnresolvedReason, ProxyNodeSource, ProxyNodeView,
     ProxyViewV1, RecordId,
@@ -361,10 +362,6 @@ pub(in crate::ui) fn is_chain_node_name(name: &str) -> bool {
     name.starts_with(CHAIN_NODE_PREFIX)
 }
 
-pub(in crate::ui) fn is_selectable_group_type(proxy_type: &str) -> bool {
-    matches!(proxy_type, "Selector" | "URLTest" | "Fallback")
-}
-
 pub(in crate::ui) fn is_chain_editable_group_type(proxy_type: &str) -> bool {
     matches!(proxy_type, "Selector" | "URLTest")
 }
@@ -451,6 +448,7 @@ fn summarize_group(
     optimistic_now: Option<&str>,
 ) -> GroupSummary {
     let effective_now = optimistic_now
+        .filter(|_| is_selectable_group_type(&group.proxy_type))
         .map(str::to_owned)
         .or_else(|| group.now.as_ref().map(|n| n.as_str().to_owned()));
     let chain_active_path = chains
@@ -555,6 +553,15 @@ pub(in crate::ui) fn resolve_group_members(view: &ProxyViewV1, group: &ProxyGrou
 /// members only when opening a picker or starting a group delay check.
 pub(in crate::ui) fn current_member(view: &ProxyViewV1, group: &ProxyGroupView) -> Option<MemberEntry> {
     member_at(view, group, group.current?).map(Member::entry)
+}
+
+pub(in crate::ui) fn group_entry(group: &ProxyGroupView) -> MemberEntry {
+    Member {
+        index: 0,
+        name: &group.name,
+        target: MemberTarget::Group(group),
+    }
+    .entry()
 }
 
 pub(in crate::ui) fn node_entry(index: usize, name: String, node: &ProxyNodeView) -> MemberEntry {
@@ -829,6 +836,7 @@ pub(in crate::ui) fn strategy_tooltip(proxy_type: &str) -> Option<gpui::SharedSt
         "fallback" => Some(t!("proxies.components.enums.strategies.fallback")),
         "loadbalance" | "load-balance" => Some(t!("proxies.components.enums.strategies.load-balance")),
         "relay" => Some(t!("proxies.components.enums.strategies.relay")),
+        "smart" => Some(t!("proxies.components.enums.strategies.smart")),
         _ => None,
     }
 }

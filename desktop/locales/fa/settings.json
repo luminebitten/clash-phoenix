@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "حالت TUN به دلیل عدم دسترسی به سرویس، به طور خودکار غیرفعال می‌شود",
-          "autoDisableFailed": "غیرفعال کردن خودکار حالت TUN ناموفق بود"
+          "autoDisableFailed": "غیرفعال کردن خودکار حالت TUN ناموفق بود",
+          "notStarted": "{{core}} نتوانست TUN را راه‌اندازی کند و بدون آن اجرا می‌شود، بنابراین برنامه‌های دیگر محافظت نمی‌شوند. ممکن است برنامه‌ای دیگر از آداپتور یا درگاه 53 مربوط به DNS استفاده کند."
         }
       }
     },
@@ -313,17 +314,18 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "پورت {{oldPort}} در حال استفاده بود، بنابراین این اجرا از {{newPort}} استفاده می‌کند. تنظیم شما تغییر نکرده و در اجرای بعدی {{oldPort}} دوباره امتحان می‌شود.",
-        "automaticFallbackFailed": "تغییر خودکار پورت پراکسی ترکیبی ناموفق بود: {{error}}"
+        "automaticFallbackFailed": "تغییر خودکار پورت پراکسی ترکیبی ناموفق بود: {{error}}",
+        "sharedWithClashVerge": "Clash Verge باز است و از همان پورت پراکسی ({{port}}) استفاده می‌کند. برای اجرای هر دو، پورت را در یکی از برنامه‌ها تغییر دهید."
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "نسخه نهایی",
-        "alpha": "نسخه آلفا"
-      },
+      "notDownloaded": "دانلود نشده",
+      "versionUnknown": "نسخه در دسترس نیست",
+      "checkFailed": "بررسی به‌روزرسانی‌ها ناموفق بود",
+      "bundledMissing": "Mihomo پیدا نشد. Clash Phoenix را دوباره نصب کنید.",
       "download": {
         "title": "دانلود هسته",
-        "message": "{{name}} همراه برنامه ارائه نمی‌شود و پیش از استفاده باید دانلود شود.",
+        "message": "می‌خواهید {{name}} را دانلود کنید و به آن تغییر دهید؟ Phoenix پیش از تغییر هسته، پروفایل شما را با هستهٔ جدید بررسی می‌کند.",
         "confirm": "دانلود"
       }
     },
@@ -492,6 +494,8 @@
     "update": {
       "title": "نسخه جدید v{{version}}",
       "manual": "این نسخه از به‌روزرسانی دستی استفاده می‌کند.",
+      "connecting": "در حال اتصال…",
+      "installing": "در حال نصب…",
       "actions": {
         "goToRelease": "رفتن به صفحه انتشار",
         "update": "به‌روزرسانی"
@@ -769,7 +773,7 @@
         "alreadyLatestVersion": "در حال حاضر از آخرین نسخه هسته استفاده می‌کنید",
         "changeSuccess": "هسته با موفقیت تغییر کرد",
         "changeFailed": "تغییر هسته ناموفق بود",
-        "coreFallback": "Mihomo Alpha دیگر همراه برنامه ارائه نمی‌شود، بنابراین هسته به Mihomo بازگردانده شد. برای دانلود، آن را دوباره در تنظیمات هسته Clash انتخاب کنید.",
+        "coreFallback": "هستهٔ انتخاب‌شده پیدا نشد. Phoenix به Mihomo تغییر کرد. برای دانلود دوباره، هستهٔ موردنظر را در تنظیمات «هسته Clash» انتخاب کنید.",
         "geoDataUpdated": "GeoData به‌روزرسانی شد"
       },
       "clashService": {
@@ -787,7 +791,10 @@
   },
   "statuses": {
     "clash": {
-      "restarting": "Restarting Core..."
+      "switching": "در حال تغییر هسته…",
+      "downloading": "در حال دانلود…",
+      "updating": "در حال به‌روزرسانی…",
+      "restarting": "در حال راه‌اندازی مجدد هسته…"
     },
     "clashService": {
       "installing": "در حال نصب سرویس...",

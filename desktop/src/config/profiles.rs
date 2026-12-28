@@ -12,7 +12,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use futures::FutureExt as _;
 use parking_lot::Mutex;
 use phoenix_logging::{Type, logging};
-use phoenix_mihomo::models::{Proxies, ProxyProviders, ProxyType, VehicleType};
+use phoenix_mihomo::models::{Proxies, ProxyProviders, ProxyType, VehicleType, is_selectable_group_type};
 use phoenix_profile::RemoteProfileRefresh;
 use phoenix_profile::selected_nodes::{
     SelectedGroup, SelectedNodesPlan, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
@@ -364,10 +364,7 @@ fn selected_group<'a>(snapshot: &'a Proxies, name: &str) -> Option<SelectedGroup
     Some(SelectedGroup {
         members: group.all.as_deref(),
         current: group.now.as_deref(),
-        selectable: matches!(
-            group.proxy_type,
-            ProxyType::Selector | ProxyType::URLTest | ProxyType::Fallback | ProxyType::LoadBalance
-        ),
+        selectable: is_selectable_group_type(group.proxy_type.as_str()),
     })
 }
 
@@ -425,10 +422,8 @@ fn global_exit_target(proxies: &Proxies) -> Option<&str> {
     let is_visible_group = |name: &str| {
         proxies.proxies.get(name).is_some_and(|proxy| {
             proxy.hidden != Some(true)
-                && matches!(
-                    proxy.proxy_type,
-                    ProxyType::Selector | ProxyType::URLTest | ProxyType::Fallback | ProxyType::LoadBalance
-                )
+                && (is_selectable_group_type(proxy.proxy_type.as_str())
+                    || matches!(proxy.proxy_type, ProxyType::LoadBalance | ProxyType::Smart))
         })
     };
     members
@@ -701,12 +696,13 @@ fn restorable_groups(
 ) -> Vec<String> {
     // The core publishes all groups of a configuration at once, and GLOBAL is always one of them.
     let groups_loaded = snapshot.proxies.contains_key("GLOBAL");
-    let is_lost = |item: &PrfSelected| {
+    let cannot_restore = |item: &PrfSelected| {
         let (Some(group_name), Some(node)) = (&item.name, &item.now) else {
             return true;
         };
         match selected_group(snapshot, group_name) {
             None => groups_loaded,
+            Some(group) if !group.selectable => true,
             Some(group) => {
                 providers_loaded
                     && group
@@ -718,7 +714,7 @@ fn restorable_groups(
     let candidates: Vec<PrfSelected> = plan
         .selected
         .iter()
-        .filter(|item| !is_lost(item) && !item.name.as_ref().is_some_and(|name| completed.contains_key(name)))
+        .filter(|item| !cannot_restore(item) && !item.name.as_ref().is_some_and(|name| completed.contains_key(name)))
         .cloned()
         .collect();
     unsettled_selections(&candidates, snapshot, selected_group)
@@ -1361,6 +1357,22 @@ mod tests {
         assert_eq!(plan.selected, vec![selected("group", "current")]);
         assert!(plan.activations.is_empty());
         assert_eq!(plan.repaired_count, 1);
+    }
+
+    #[test]
+    fn global_can_choose_a_smart_group_but_its_saved_node_cannot_be_restored() -> Result<()> {
+        let snapshot: Proxies = serde_json::from_str(
+            r#"{"proxies":{
+            "GLOBAL":{"type":"Selector","all":["DIRECT","A","Auto"],"now":"DIRECT"},
+            "Auto":{"type":"Smart","all":["A"]}
+        }}"#,
+        )?;
+        assert_eq!(snapshot.proxies["Auto"].proxy_type, ProxyType::Smart);
+        assert_eq!(global_exit_target(&snapshot), Some("Auto"));
+        let plan = reconcile_selected_nodes(&[selected("Auto", "A")], None, &snapshot, selected_group);
+        assert!(plan.activations.is_empty());
+        assert!(restorable_groups(&plan, &HashMap::new(), &snapshot, false).is_empty());
+        Ok(())
     }
 
     #[test]

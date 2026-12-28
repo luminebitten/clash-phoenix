@@ -174,37 +174,86 @@
     "groupsEditor": {
       "title": "Ubah Grup Proksi",
       "errors": {
-        "nameRequired": "Nama Grup Diperlukan",
-        "nameExists": "Nama Grup Sudah Ada",
-        "membersRequired": "Pilih setidaknya satu proxy atau penyedia, atau sertakan semuanya"
+        "nameRequired": "Masukkan nama",
+        "nameExists": "Nama ini sudah dipakai",
+        "nameInRules": "Aturan memakai {{name}}, jadi namanya tidak bisa diubah",
+        "membersRequired": "Pilih minimal satu anggota, atau sertakan semua node"
       },
       "fields": {
-        "type": "Jenis Grup",
-        "name": "Nama Grup",
-        "icon": "Ikon Grup Proksi",
-        "proxies": "Gunakan Proksi",
-        "provider": "Gunakan Penyedia",
-        "healthCheckUrl": "URL Pemeriksaan Kesehatan",
-        "expectedStatus": "Status yang Diharapkan",
-        "interval": "Interval",
-        "maxFailedTimes": "Jumlah Gagal Maksimal",
-        "interfaceName": "Nama Antarmuka",
-        "routingMark": "Tanda Routing",
-        "filter": "Filter",
-        "excludeFilter": "Kecualikan Filter",
-        "excludeType": "Kecualikan Jenis",
-        "includeAll": "Sertakan Semua Proksi dan Penyedia",
-        "includeAllProxies": "Sertakan Semua Proksi",
-        "includeAllProviders": "Sertakan Semua Penyedia"
+        "type": "Jenis",
+        "name": "Nama",
+        "icon": "Ikon (URL)",
+        "provider": "Penyedia",
+        "healthCheckUrl": "URL uji",
+        "expectedStatus": "Status yang diharapkan",
+        "interval": "Uji setiap",
+        "maxFailedTimes": "Gagal sebelum uji ulang",
+        "interfaceName": "Antarmuka jaringan",
+        "routingMark": "Tanda routing",
+        "filter": "Hanya nama yang cocok",
+        "excludeFilter": "Kecuali nama yang cocok",
+        "excludeType": "Abaikan jenis node ini",
+        "includeAll": "Sertakan semua node",
+        "includeAllProxies": "Sertakan semua node dari profil ini",
+        "includeAllProviders": "Sertakan semua node dari penyedia"
       },
       "toggles": {
-        "lazy": "Malas",
+        "lazy": "Uji hanya saat grup digunakan",
         "disableUdp": "Nonaktifkan UDP",
-        "hidden": "Tersembunyi"
+        "hidden": "Sembunyikan di halaman Proksi"
       },
       "actions": {
-        "prepend": "Tambahkan Grup di Awal",
-        "append": "Tambahkan Grup di Akhir"
+        "new": "Grup baru",
+        "back": "Semua grup",
+        "reset": "Urungkan semua perubahan grup ini",
+        "moveUp": "Naikkan",
+        "moveDown": "Turunkan"
+      },
+      "badges": {
+        "added": "Ditambahkan",
+        "edited": "Diubah"
+      },
+      "types": {
+        "select": "Pilihan manual",
+        "url-test": "Node tercepat",
+        "fallback": "Node aktif pertama",
+        "load-balance": "Beban terbagi",
+        "smart": "Smart",
+        "relay": "Rantai"
+      },
+      "tabs": {
+        "members": "Anggota",
+        "usedIn": "Dipakai di",
+        "options": "Opsi"
+      },
+      "sections": {
+        "test": "Uji koneksi",
+        "other": "Pengaturan lain"
+      },
+      "members": {
+        "groups": "Grup",
+        "builtin": "Bawaan",
+        "nodes": "Node",
+        "selectAll": "Pilih semua",
+        "chosen": "Dipilih ({{count}})",
+        "missing": "Tidak lagi ada di profil"
+      },
+      "notes": {
+        "empty": "Belum ada grup.",
+        "deleted": "Grup ini akan dihapus saat Anda menyimpan.",
+        "nameLocked": "Nama ini berasal dari profil.",
+        "unavailable": "Tidak tersedia di inti saat ini",
+        "smartFallback": "Inti saat ini memakai node tercepat sebagai gantinya.",
+        "includeAll": "Node yang ditambahkan ke profil nanti akan masuk otomatis.",
+        "matches": "{{count}} dari {{total}} node cocok",
+        "usedIn": "Centang grup yang perlu menawarkan {{name}} sebagai pilihan.",
+        "noMembers": "Belum ada yang dipilih.",
+        "loop": "Akan membentuk siklus"
+      },
+      "position": {
+        "label": "Posisi di daftar",
+        "first": "Pertama",
+        "last": "Terakhir"
       }
     },
     "editor": {

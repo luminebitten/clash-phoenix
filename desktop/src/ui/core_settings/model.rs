@@ -1,14 +1,13 @@
 use std::time::Duration;
 
-use gpui::SharedString;
-
 use crate::{
-    config::IVerge,
+    config::{ClashCore, IVerge},
     core::{
         manager::RunningMode,
         runstate::{PendingAction, RunState, ServiceHealth},
         updater::DownloadEvent,
     },
+    feat::{self, CoreStatus},
     ui::{format, locale::t},
 };
 
@@ -17,90 +16,43 @@ pub(super) const GITHUB_RELEASES_URL: &str = "https://github.com/luminebitten/cl
 pub(super) const GITHUB_ISSUES_URL: &str = "https://github.com/luminebitten/clash-phoenix/issues";
 pub(super) const DOCS_URL: &str = "https://github.com/luminebitten/clash-phoenix#readme";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CoreVariant {
-    Release,
-    Alpha,
+pub(super) fn installed_cores(statuses: &[CoreStatus]) -> impl Iterator<Item = ClashCore> + '_ {
+    statuses
+        .iter()
+        .filter(|status| status.installed)
+        .map(|status| status.core)
 }
 
-impl CoreVariant {
-    pub(super) const ALL: [Self; 2] = [Self::Release, Self::Alpha];
-
-    pub(super) const fn core_id(self) -> &'static str {
-        match self {
-            Self::Release => "verge-mihomo",
-            Self::Alpha => "verge-mihomo-alpha",
-        }
-    }
-
-    pub(super) const fn display_name(self) -> &'static str {
-        match self {
-            Self::Release => "Mihomo",
-            Self::Alpha => "Mihomo Alpha",
-        }
-    }
-
-    pub(super) fn chip_label(self) -> SharedString {
-        match self {
-            Self::Release => t!("settings.modals.clashCore.variants.release"),
-            Self::Alpha => t!("settings.modals.clashCore.variants.alpha"),
-        }
-    }
-
-    pub(super) const fn is_bundled(self) -> bool {
-        matches!(self, Self::Release)
-    }
-
-    pub(super) fn from_core_id(id: &str) -> Self {
-        if id.trim() == Self::Alpha.core_id() {
-            Self::Alpha
-        } else {
-            Self::Release
-        }
-    }
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum CoreCheck {
+    Checking,
+    Found(String),
+    Failed(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct CoreInstallStatus {
-    pub(super) release: bool,
-    pub(super) alpha: bool,
-}
-
-impl Default for CoreInstallStatus {
-    fn default() -> Self {
-        Self {
-            release: true,
-            alpha: false,
-        }
-    }
-}
-
-impl CoreInstallStatus {
-    pub(super) const fn is_installed(self, variant: CoreVariant) -> bool {
-        match variant {
-            CoreVariant::Release => self.release,
-            CoreVariant::Alpha => self.alpha,
-        }
-    }
-
-    pub(super) const fn set_installed(&mut self, variant: CoreVariant, installed: bool) {
-        match variant {
-            CoreVariant::Release => self.release = installed,
-            CoreVariant::Alpha => self.alpha = installed,
-        }
+impl CoreCheck {
+    pub(super) fn update_for(&self, status: &CoreStatus) -> Option<&str> {
+        let Self::Found(latest) = self else {
+            return None;
+        };
+        // Upgrade replaces the file, so only its own version counts. The Service runs a copy of it, which can still be
+        // fine when the file no longer starts.
+        let version = status.version.as_deref();
+        (status.installed && !version.is_some_and(|v| feat::is_latest_core(status.core, v, latest)))
+            .then_some(latest.as_str())
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct CoreConfigSnapshot {
-    pub(super) selected_core: CoreVariant,
+    pub(super) selected_core: ClashCore,
     pub(super) auto_check_update: bool,
 }
 
 impl Default for CoreConfigSnapshot {
     fn default() -> Self {
         Self {
-            selected_core: CoreVariant::Release,
+            selected_core: ClashCore::BUNDLED,
             auto_check_update: true,
         }
     }
@@ -108,9 +60,8 @@ impl Default for CoreConfigSnapshot {
 
 impl CoreConfigSnapshot {
     pub(super) fn from_verge(verge: &IVerge) -> Self {
-        let core = verge.get_valid_clash_core();
         Self {
-            selected_core: CoreVariant::from_core_id(core.as_str()),
+            selected_core: verge.get_valid_clash_core(),
             auto_check_update: verge.auto_check_update.unwrap_or(true),
         }
     }
@@ -165,7 +116,7 @@ impl DownloadProgress {
 
     pub(super) fn summary_label(self) -> String {
         if self.installing {
-            return "Installing update...".to_owned();
+            return t!("settings.modals.update.installing").to_string();
         }
         if self.total > 0 {
             format!(
@@ -175,9 +126,13 @@ impl DownloadProgress {
                 self.percent()
             )
         } else if self.downloaded > 0 {
-            format!("{} downloaded", format::file_size(self.downloaded))
+            format!(
+                "{} · {}",
+                t!("shared.labels.downloaded"),
+                format::file_size(self.downloaded)
+            )
         } else {
-            "Connecting...".to_owned()
+            t!("settings.modals.update.connecting").to_string()
         }
     }
 }
@@ -231,7 +186,7 @@ impl ServiceOperation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PendingConfirmation {
     Service(ServiceOperation),
-    DownloadCore(CoreVariant),
+    DownloadCore(ClashCore),
     RestartApp,
 }
 
@@ -341,13 +296,18 @@ pub(super) fn release_tag_url(version: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        CoreVariant, DownloadProgress, ServiceOperation, can_continue_with_sidecar, can_uninstall_service,
-        format_uptime, parse_diagnostic_lines, primary_service_action, release_tag_url,
+        CoreCheck, CoreConfigSnapshot, DownloadProgress, ServiceOperation, can_continue_with_sidecar,
+        can_uninstall_service, format_uptime, installed_cores, parse_diagnostic_lines, primary_service_action,
+        release_tag_url,
     };
     use crate::core::{
         manager::RunningMode,
         runstate::{PendingAction, RunState, ServiceHealth},
         updater::DownloadEvent,
+    };
+    use crate::{
+        config::{ClashCore, IVerge},
+        feat::CoreStatus,
     };
     use std::time::Duration;
 
@@ -431,11 +391,63 @@ mod tests {
     }
 
     #[test]
-    fn formatting_and_parsing_helpers_handle_expected_inputs() {
-        assert_eq!(CoreVariant::from_core_id("verge-mihomo-alpha"), CoreVariant::Alpha);
-        assert_eq!(CoreVariant::from_core_id("verge-mihomo"), CoreVariant::Release);
-        assert_eq!(CoreVariant::from_core_id("unknown"), CoreVariant::Release);
+    fn core_settings_follow_the_configured_core_and_its_fallback() {
+        let mut verge = IVerge::default();
+        for core in ClashCore::ALL {
+            verge.clash_core = Some(core.id().into());
+            assert_eq!(CoreConfigSnapshot::from_verge(&verge).selected_core, core);
+        }
+        verge.clash_core = Some("unknown".into());
+        assert_eq!(CoreConfigSnapshot::from_verge(&verge).selected_core, ClashCore::BUNDLED);
+    }
 
+    #[test]
+    fn checks_include_installed_cores_even_when_the_version_probe_failed() {
+        let statuses = [
+            CoreStatus {
+                core: ClashCore::Mihomo,
+                installed: true,
+                version: Some("v1.19.36".into()),
+            },
+            CoreStatus {
+                core: ClashCore::ClashRs,
+                installed: false,
+                version: None,
+            },
+            CoreStatus {
+                core: ClashCore::Meow,
+                installed: true,
+                version: None,
+            },
+        ];
+        assert_eq!(
+            installed_cores(&statuses).collect::<Vec<_>>(),
+            [ClashCore::Mihomo, ClashCore::Meow]
+        );
+        let found = CoreCheck::Found("0.33.3".into());
+        assert_eq!(found.update_for(&statuses[1]), None);
+        assert_eq!(found.update_for(&statuses[2]), Some("0.33.3"));
+    }
+
+    #[test]
+    fn only_a_different_build_offers_an_update() {
+        let status = CoreStatus {
+            core: ClashCore::MeowAlpha,
+            installed: true,
+            version: Some("0.33.3-alpha+d92890d".into()),
+        };
+        assert_eq!(CoreCheck::Checking.update_for(&status), None);
+        assert_eq!(CoreCheck::Failed("offline".into()).update_for(&status), None);
+        let current = CoreCheck::Found("alpha+d92890d".into());
+        assert_eq!(current.update_for(&status), None);
+        assert_eq!(
+            CoreCheck::Found("alpha+badc0de".into()).update_for(&status),
+            Some("alpha+badc0de")
+        );
+    }
+
+    #[test]
+    fn formatting_and_parsing_helpers_handle_expected_inputs() {
         assert_eq!(format_uptime(Duration::from_secs(42)), "42s");
         assert_eq!(format_uptime(Duration::from_secs(125)), "2m 5s");
         assert_eq!(format_uptime(Duration::from_secs(7_260)), "2h 1m");

@@ -174,37 +174,86 @@
     "groupsEditor": {
       "title": "프록시 그룹 편집",
       "errors": {
-        "nameRequired": "그룹 이름 필수",
-        "nameExists": "그룹 이름이 이미 존재함",
-        "membersRequired": "프록시 또는 제공자를 하나 이상 선택하거나 모두 포함을 선택하세요"
+        "nameRequired": "이름을 입력하세요",
+        "nameExists": "이미 사용 중인 이름입니다",
+        "nameInRules": "규칙에서 {{name}} 이름을 사용 중이므로 바꿀 수 없습니다",
+        "membersRequired": "구성원을 하나 이상 선택하거나 모든 노드를 포함하세요"
       },
       "fields": {
-        "type": "그룹 유형",
-        "name": "그룹 이름",
-        "icon": "프록시 그룹 아이콘",
-        "proxies": "프록시 사용",
-        "provider": "제공자 사용",
-        "healthCheckUrl": "상태 확인 URL",
+        "type": "유형",
+        "name": "이름",
+        "icon": "아이콘 (URL)",
+        "provider": "제공자",
+        "healthCheckUrl": "테스트 URL",
         "expectedStatus": "예상 상태",
-        "interval": "간격",
-        "maxFailedTimes": "최대 실패 횟수",
-        "interfaceName": "인터페이스 이름",
+        "interval": "테스트 주기",
+        "maxFailedTimes": "재테스트 전 실패 횟수",
+        "interfaceName": "네트워크 인터페이스",
         "routingMark": "라우팅 마크",
-        "filter": "필터",
-        "excludeFilter": "제외 필터",
-        "excludeType": "제외 유형",
-        "includeAll": "모든 프록시 및 제공자 포함",
-        "includeAllProxies": "모든 프록시 포함",
-        "includeAllProviders": "모든 제공자 포함"
+        "filter": "일치하는 이름만",
+        "excludeFilter": "일치하는 이름 제외",
+        "excludeType": "제외할 노드 유형",
+        "includeAll": "모든 노드 포함",
+        "includeAllProxies": "프로필 자체의 모든 노드 포함",
+        "includeAllProviders": "제공자의 모든 노드 포함"
       },
       "toggles": {
-        "lazy": "지연 로딩",
+        "lazy": "그룹을 사용 중일 때만 테스트",
         "disableUdp": "UDP 비활성화",
-        "hidden": "숨김"
+        "hidden": "프록시 페이지에서 숨기기"
       },
       "actions": {
-        "prepend": "그룹 앞에 추가",
-        "append": "그룹 뒤에 추가"
+        "new": "새 그룹",
+        "back": "모든 그룹",
+        "reset": "이 그룹의 변경 사항 모두 되돌리기",
+        "moveUp": "위로 이동",
+        "moveDown": "아래로 이동"
+      },
+      "badges": {
+        "added": "추가됨",
+        "edited": "수정됨"
+      },
+      "types": {
+        "select": "수동 선택",
+        "url-test": "가장 빠른 노드",
+        "fallback": "첫 번째 정상 노드",
+        "load-balance": "부하 분산",
+        "smart": "Smart",
+        "relay": "체인"
+      },
+      "tabs": {
+        "members": "구성원",
+        "usedIn": "사용 위치",
+        "options": "옵션"
+      },
+      "sections": {
+        "test": "연결 테스트",
+        "other": "기타 설정"
+      },
+      "members": {
+        "groups": "그룹",
+        "builtin": "내장",
+        "nodes": "노드",
+        "selectAll": "모두 선택",
+        "chosen": "선택됨 ({{count}})",
+        "missing": "프로필에 더 이상 없음"
+      },
+      "notes": {
+        "empty": "아직 그룹이 없습니다.",
+        "deleted": "저장하면 이 그룹이 삭제됩니다.",
+        "nameLocked": "프로필에 정의된 이름입니다.",
+        "unavailable": "현재 코어에서는 사용할 수 없음",
+        "smartFallback": "현재 코어에서는 대신 가장 빠른 노드를 사용합니다.",
+        "includeAll": "나중에 프로필에 추가되는 노드도 자동으로 포함됩니다.",
+        "matches": "노드 {{total}}개 중 {{count}}개 일치",
+        "usedIn": "{{name}} 항목을 선택지로 넣을 그룹을 체크하세요.",
+        "noMembers": "아직 선택한 항목이 없습니다.",
+        "loop": "순환 참조가 생깁니다"
+      },
+      "position": {
+        "label": "목록 위치",
+        "first": "맨 앞",
+        "last": "맨 뒤"
       }
     },
     "editor": {

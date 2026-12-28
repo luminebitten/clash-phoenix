@@ -14,7 +14,7 @@ use crate::{
     utils::{dirs::find_target_icons, help, resolve::is_resolve_done},
 };
 use phoenix_logging::logging_error;
-use phoenix_mihomo::models::Proxies;
+use phoenix_mihomo::models::{Proxies, is_selectable_group_type};
 use phoenix_mihomo::proxy_view::tray_group_order;
 use phoenix_task::scheduled_task::{self, CoalescingJob};
 use tokio::fs;
@@ -656,6 +656,7 @@ fn proxy_group_entries(
             };
 
             let now_proxy = group_data.now.as_deref().unwrap_or_default();
+            let selectable = is_selectable_group_type(group_data.proxy_type.as_str());
 
             let nodes = all_proxies.iter().map(|proxy_str| {
                 let delay_text = proxy_nodes_data
@@ -675,6 +676,7 @@ fn proxy_group_entries(
                     format!("{proxy_str}   | {delay_text}"),
                     *proxy_str == now_proxy,
                 )
+                .enabled(selectable)
             });
             let children = [
                 Entry::item(format!("{TEST_GROUP_PREFIX}{group_name}"), test_text).enabled(test_idle),
@@ -1092,6 +1094,29 @@ fn on_menu_event(event: MenuEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_groups_show_delays_without_offering_a_node_choice() -> Result<()> {
+        for kind in ["Smart", "LoadBalance"] {
+            let snapshot = serde_json::from_value(serde_json::json!({"proxies": {
+                "Auto": {"type": kind, "all": ["A"]},
+                "A": {"history": [{"delay": 12}]}
+            }}))?;
+            assert_eq!(
+                proxy_group_entries("rule", None, Some(snapshot), "Test"),
+                [Entry::submenu(
+                    "proxy_group_Auto",
+                    "Auto",
+                    vec![
+                        Entry::item("latency_Auto", "Test"),
+                        Entry::separator(),
+                        Entry::check("proxy_Auto_A", "A   | 12ms", false).enabled(false),
+                    ]
+                )]
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn clicks_are_admitted_once_per_period() {

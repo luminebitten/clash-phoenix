@@ -174,37 +174,86 @@
     "groupsEditor": {
       "title": "Vekil Gruplarını Düzenle",
       "errors": {
-        "nameRequired": "Grup Adı Gerekli",
-        "nameExists": "Grup Adı Zaten Var",
-        "membersRequired": "En az bir vekil veya sağlayıcı seçin ya da tümünü dahil edin"
+        "nameRequired": "Bir ad girin",
+        "nameExists": "Bu ad zaten kullanılıyor",
+        "nameInRules": "Kurallar {{name}} adını kullanıyor, bu yüzden ad değiştirilemez",
+        "membersRequired": "En az bir üye seçin veya tüm düğümleri dahil edin"
       },
       "fields": {
-        "type": "Grup Tipi",
-        "name": "Grup Adı",
-        "icon": "Vekil Grup Simgesi",
-        "proxies": "Vekil'leri Kullan",
-        "provider": "Sağlayıcı Kullan",
-        "healthCheckUrl": "Sağlık Kontrolü URL'si",
-        "expectedStatus": "Beklenen Durum",
-        "interval": "Aralık",
-        "maxFailedTimes": "Maksimum Başarısız Deneme",
-        "interfaceName": "Arayüz Adı",
-        "routingMark": "Yönlendirme İşareti",
-        "filter": "Filtre",
-        "excludeFilter": "Hariç Tutma Filtresi",
-        "excludeType": "Hariç Tutma Tipi",
-        "includeAll": "Tüm Vekil'leri ve Sağlayıcıları Dahil Et",
-        "includeAllProxies": "Tüm Vekil'leri Dahil Et",
-        "includeAllProviders": "Tüm Sağlayıcıları Dahil Et"
+        "type": "Tür",
+        "name": "Ad",
+        "icon": "Simge (URL)",
+        "provider": "Sağlayıcılar",
+        "healthCheckUrl": "Test URL'si",
+        "expectedStatus": "Beklenen durum",
+        "interval": "Test aralığı",
+        "maxFailedTimes": "Yeni testten önceki hata sayısı",
+        "interfaceName": "Ağ arayüzü",
+        "routingMark": "Yönlendirme işareti",
+        "filter": "Yalnızca eşleşen adlar",
+        "excludeFilter": "Eşleşen adlar hariç",
+        "excludeType": "Bu düğüm türlerini hariç tut",
+        "includeAll": "Tüm düğümleri dahil et",
+        "includeAllProxies": "Profilin kendi tüm düğümlerini dahil et",
+        "includeAllProviders": "Sağlayıcılardaki tüm düğümleri dahil et"
       },
       "toggles": {
-        "lazy": "Tembel",
-        "disableUdp": "UDP'yi Devre Dışı Bırak",
-        "hidden": "Gizli"
+        "lazy": "Yalnızca grup kullanılırken test et",
+        "disableUdp": "UDP'yi devre dışı bırak",
+        "hidden": "Proxy sayfasında gizle"
       },
       "actions": {
-        "prepend": "Grubun Başına Ekle",
-        "append": "Grubun Sonuna Ekle"
+        "new": "Yeni grup",
+        "back": "Tüm gruplar",
+        "reset": "Bu gruptaki tüm değişiklikleri geri al",
+        "moveUp": "Yukarı taşı",
+        "moveDown": "Aşağı taşı"
+      },
+      "badges": {
+        "added": "Eklendi",
+        "edited": "Düzenlendi"
+      },
+      "types": {
+        "select": "Elle seçim",
+        "url-test": "En hızlı düğüm",
+        "fallback": "İlk çalışan",
+        "load-balance": "Paylaşılan yük",
+        "smart": "Smart",
+        "relay": "Zincir"
+      },
+      "tabs": {
+        "members": "Üyeler",
+        "usedIn": "Yer aldığı",
+        "options": "Seçenekler"
+      },
+      "sections": {
+        "test": "Bağlantı testi",
+        "other": "Diğer ayarlar"
+      },
+      "members": {
+        "groups": "Gruplar",
+        "builtin": "Yerleşik",
+        "nodes": "Düğümler",
+        "selectAll": "Tümünü seç",
+        "chosen": "Seçili ({{count}})",
+        "missing": "Artık profilde değil"
+      },
+      "notes": {
+        "empty": "Henüz hiç grup yok.",
+        "deleted": "Bu grup kaydettiğinizde silinir.",
+        "nameLocked": "Bu ad profilden gelir.",
+        "unavailable": "Mevcut çekirdekte kullanılamıyor",
+        "smartFallback": "Mevcut çekirdek bunun yerine en hızlı düğümü kullanır.",
+        "includeAll": "Profile sonradan eklenen düğümler kendiliğinden katılır.",
+        "matches": "{{total}} düğümden {{count}} tanesi eşleşiyor",
+        "usedIn": "{{name}} grubunu seçenek olarak sunacak grupları işaretleyin.",
+        "noMembers": "Henüz bir şey seçilmedi.",
+        "loop": "Döngü oluşturur"
+      },
+      "position": {
+        "label": "Listedeki yeri",
+        "first": "İlk",
+        "last": "Son"
       }
     },
     "editor": {

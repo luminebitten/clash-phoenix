@@ -1,4 +1,5 @@
 mod ad_block;
+mod core_dialect;
 mod direct_apps;
 pub mod dns_policy;
 mod error;
@@ -15,19 +16,21 @@ mod tun;
 pub use ad_block::{
     AdBlockSettings, BlocklistFiles, DomainSets, blocklist_id, convert_blocklist, is_ad_block_rule, is_domain,
 };
+pub use core_dialect::{CoreDialect, adapt_to_core, count_included};
 pub use direct_apps::direct_app_rule;
-pub use error::ImportError;
-pub use import::{add_local_nodes, copy_routing, new_nodes};
-pub use seq::SeqMap;
+pub use error::{FilterError, ImportError};
+pub use import::{add_local_nodes, copy_routing, new_nodes, rule_targets};
+pub use merge::use_merge;
+pub use seq::{GroupChange, SeqMap, use_seq};
 pub use speed_test::{SPEED_TEST_GROUP, SpeedTestListener, speed_test_provider_group};
+pub use tun::TUN_DEVICE;
 
 use self::{
     ad_block::use_ad_block,
     direct_apps::use_direct_apps,
     field::{lowercase_config_keys, use_lowercase, use_sort},
-    merge::{take_retired_keys, use_merge},
+    merge::take_retired_keys,
     script::use_script,
-    seq::use_seq,
     tun::use_tun,
 };
 use phoenix_logging::{Type, logging};

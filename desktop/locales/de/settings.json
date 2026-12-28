@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "TUN-Modus automatisch deaktiviert, weil der Dienst nicht verfügbar ist",
-          "autoDisableFailed": "TUN-Modus konnte nicht automatisch deaktiviert werden"
+          "autoDisableFailed": "TUN-Modus konnte nicht automatisch deaktiviert werden",
+          "notStarted": "{{core}} konnte TUN nicht starten und läuft ohne TUN. Andere Apps sind daher nicht geschützt. Möglicherweise verwendet ein anderes Programm den Adapter oder den DNS-Port 53."
         }
       }
     },
@@ -313,17 +314,18 @@
         "saved": "Port-Einstellungen gespeichert",
         "saveFailed": "Port-Einstellungen konnten nicht gespeichert werden",
         "automaticFallback": "Port {{oldPort}} ist belegt, daher läuft diese Sitzung auf {{newPort}}. Die Einstellung bleibt unverändert und {{oldPort}} wird beim nächsten Start erneut versucht.",
-        "automaticFallbackFailed": "Der automatische Wechsel des gemischten Proxy-Ports ist fehlgeschlagen: {{error}}"
+        "automaticFallbackFailed": "Der automatische Wechsel des gemischten Proxy-Ports ist fehlgeschlagen: {{error}}",
+        "sharedWithClashVerge": "Clash Verge ist geöffnet und nutzt denselben Proxy-Port ({{port}}). Ändern Sie den Port in einer der Apps, damit beide laufen können."
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "Stabile Version",
-        "alpha": "Alpha-Version"
-      },
+      "notDownloaded": "Nicht heruntergeladen",
+      "versionUnknown": "Version nicht verfügbar",
+      "checkFailed": "Update-Prüfung fehlgeschlagen",
+      "bundledMissing": "Mihomo fehlt. Installieren Sie Clash Phoenix erneut.",
       "download": {
         "title": "Kern herunterladen",
-        "message": "{{name}} ist nicht in der App enthalten und muss vor der Verwendung heruntergeladen werden.",
+        "message": "Möchten Sie {{name}} herunterladen und verwenden? Phoenix prüft vor dem Wechsel, ob der neue Kern Ihr Profil unterstützt.",
         "confirm": "Herunterladen"
       }
     },
@@ -492,6 +494,8 @@
     "update": {
       "title": "Neue Version v{{version}}",
       "manual": "Dieser Build verwendet manuelle Updates.",
+      "connecting": "Verbindung wird hergestellt…",
+      "installing": "Wird installiert…",
       "actions": {
         "goToRelease": "Zur Veröffentlichungsseite gehen",
         "update": "Aktualisieren"
@@ -769,7 +773,7 @@
         "alreadyLatestVersion": "Bereits die neueste Kernversion in Verwendung",
         "changeSuccess": "Kern erfolgreich gewechselt",
         "changeFailed": "Kernwechsel fehlgeschlagen",
-        "coreFallback": "Mihomo Alpha ist nicht mehr in der App enthalten, daher wurde auf den Mihomo-Kern zurückgewechselt. Wählen Sie ihn in den Clash-Kern-Einstellungen erneut aus, um ihn herunterzuladen.",
+        "coreFallback": "Der ausgewählte Kern fehlt. Phoenix ist zu Mihomo gewechselt. Wählen Sie den fehlenden Kern unter „Clash-Kern“ aus, um ihn erneut herunterzuladen.",
         "geoDataUpdated": "Geo-Daten wurden aktualisiert"
       },
       "clashService": {
@@ -787,6 +791,9 @@
   },
   "statuses": {
     "clash": {
+      "switching": "Kern wird gewechselt…",
+      "downloading": "Wird heruntergeladen…",
+      "updating": "Wird aktualisiert…",
       "restarting": "Kern wird neu gestartet..."
     },
     "clashService": {

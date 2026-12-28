@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "Modo TUN desativado automaticamente porque o serviço está indisponível",
-          "autoDisableFailed": "Falha ao desativar o Modo TUN automaticamente"
+          "autoDisableFailed": "Falha ao desativar o Modo TUN automaticamente",
+          "notStarted": "{{core}} não conseguiu iniciar o TUN e está em execução sem ele, então os outros aplicativos não estão protegidos. Outro programa pode estar usando o adaptador ou a porta DNS 53."
         }
       }
     },
@@ -313,17 +314,18 @@
         "saved": "Configurações de porta salvas",
         "saveFailed": "Falha ao salvar as configurações de porta",
         "automaticFallback": "A porta {{oldPort}} estava em uso, então esta sessão é executada em {{newPort}}. Sua configuração não foi alterada e {{oldPort}} será tentada novamente na próxima inicialização.",
-        "automaticFallbackFailed": "Falha no fallback automático da porta mista do proxy: {{error}}"
+        "automaticFallbackFailed": "Falha no fallback automático da porta mista do proxy: {{error}}",
+        "sharedWithClashVerge": "O Clash Verge está aberto e usa a mesma porta de proxy ({{port}}). Altere a porta em um dos aplicativos para que ambos funcionem."
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "Versão Release",
-        "alpha": "Versão Alpha"
-      },
+      "notDownloaded": "Não baixado",
+      "versionUnknown": "Versão indisponível",
+      "checkFailed": "Falha ao verificar atualizações",
+      "bundledMissing": "Mihomo não foi encontrado. Reinstale o Clash Phoenix.",
       "download": {
         "title": "Baixar Núcleo",
-        "message": "{{name}} não vem incluído no aplicativo e precisa ser baixado antes de ser usado.",
+        "message": "Baixar e mudar para {{name}}? O Phoenix vai verificar seu perfil com o novo núcleo antes da troca.",
         "confirm": "Baixar"
       }
     },
@@ -492,6 +494,8 @@
     "update": {
       "title": "Nova Versão v{{version}}",
       "manual": "Esta compilação usa atualizações manuais.",
+      "connecting": "Conectando…",
+      "installing": "Instalando…",
       "actions": {
         "goToRelease": "Ir para a Página da Release",
         "update": "Atualizar"
@@ -769,7 +773,7 @@
         "alreadyLatestVersion": "Já Está Usando a Versão Mais Recente do Núcleo",
         "changeSuccess": "Núcleo alterado com sucesso",
         "changeFailed": "Falha ao alterar o núcleo",
-        "coreFallback": "O Mihomo Alpha não vem mais incluído no aplicativo, por isso o núcleo voltou para o Mihomo. Selecione-o novamente nas configurações do Núcleo do Clash para baixá-lo.",
+        "coreFallback": "O núcleo selecionado não foi encontrado. O Phoenix mudou para o Mihomo. Selecione o núcleo ausente em Núcleo do Clash para baixá-lo novamente.",
         "geoDataUpdated": "GeoData Atualizado"
       },
       "clashService": {
@@ -787,6 +791,9 @@
   },
   "statuses": {
     "clash": {
+      "switching": "Trocando de núcleo…",
+      "downloading": "Baixando…",
+      "updating": "Atualizando…",
       "restarting": "Reiniciando o Núcleo..."
     },
     "clashService": {

@@ -174,37 +174,86 @@
     "groupsEditor": {
       "title": "編輯代理組",
       "errors": {
-        "nameRequired": "代理組名稱為必填",
-        "nameExists": "代理組名稱已存在",
-        "membersRequired": "請至少選擇一個代理節點或代理提供者，或勾選包含全部"
+        "nameRequired": "請輸入名稱",
+        "nameExists": "此名稱已被使用",
+        "nameInRules": "規則正在使用 {{name}}，無法重新命名",
+        "membersRequired": "請至少選擇一個成員，或包含全部節點"
       },
       "fields": {
-        "type": "代理組類型",
-        "name": "代理組名稱",
-        "icon": "代理組圖示",
-        "proxies": "使用代理",
-        "provider": "使用代理集合",
-        "healthCheckUrl": "健康檢查網址",
+        "type": "類型",
+        "name": "名稱",
+        "icon": "圖示 (URL)",
+        "provider": "代理集合",
+        "healthCheckUrl": "測試網址",
         "expectedStatus": "預期狀態碼",
-        "interval": "檢查間隔",
-        "maxFailedTimes": "最大失敗次數",
-        "interfaceName": "輸出介面",
+        "interval": "測試間隔",
+        "maxFailedTimes": "重新測試前失敗次數",
+        "interfaceName": "網路介面",
         "routingMark": "路由標記",
-        "filter": "篩選節點",
-        "excludeFilter": "排除節點",
-        "excludeType": "排除節點類型",
-        "includeAll": "包含所有輸出代理、代理集合",
-        "includeAllProxies": "包含所有輸出代理",
-        "includeAllProviders": "包含所有代理集合"
+        "filter": "僅保留符合的名稱",
+        "excludeFilter": "排除符合的名稱",
+        "excludeType": "排除這些節點類型",
+        "includeAll": "包含全部節點",
+        "includeAllProxies": "包含訂閱本身的全部節點",
+        "includeAllProviders": "包含代理集合的全部節點"
       },
       "toggles": {
-        "lazy": "延遲載入",
+        "lazy": "僅在使用此代理組時測試",
         "disableUdp": "停用 UDP",
-        "hidden": "隱藏代理組"
+        "hidden": "在代理頁隱藏"
       },
       "actions": {
-        "prepend": "新增前置代理組",
-        "append": "新增後置代理組"
+        "new": "新代理組",
+        "back": "全部代理組",
+        "reset": "復原此代理組的所有變更",
+        "moveUp": "上移",
+        "moveDown": "下移"
+      },
+      "badges": {
+        "added": "新增",
+        "edited": "已改"
+      },
+      "types": {
+        "select": "手動選擇",
+        "url-test": "最快節點",
+        "fallback": "第一個可用節點",
+        "load-balance": "負載平衡",
+        "smart": "Smart",
+        "relay": "鏈式"
+      },
+      "tabs": {
+        "members": "成員",
+        "usedIn": "所在代理組",
+        "options": "選項"
+      },
+      "sections": {
+        "test": "連線測試",
+        "other": "其他設定"
+      },
+      "members": {
+        "groups": "代理組",
+        "builtin": "內建",
+        "nodes": "節點",
+        "selectAll": "全選",
+        "chosen": "已選 ({{count}})",
+        "missing": "訂閱中已不存在"
+      },
+      "notes": {
+        "empty": "目前還沒有代理組。",
+        "deleted": "儲存後會移除此代理組。",
+        "nameLocked": "此名稱來自訂閱。",
+        "unavailable": "目前核心不支援",
+        "smartFallback": "目前核心會改用最快節點。",
+        "includeAll": "之後新增至訂閱的節點會自動加入。",
+        "matches": "共 {{total}} 個節點，符合 {{count}} 個",
+        "usedIn": "勾選要將 {{name}} 列為選項的代理組。",
+        "noMembers": "尚未選擇任何項目。",
+        "loop": "會形成迴圈"
+      },
+      "position": {
+        "label": "清單中的位置",
+        "first": "最前",
+        "last": "最後"
       }
     },
     "editor": {

@@ -29,7 +29,7 @@ pub(super) const fn default_tun_device() -> &'static str {
     if cfg!(target_os = "macos") {
         "utun1024"
     } else {
-        "Mihomo"
+        phoenix_config_render::TUN_DEVICE
     }
 }
 

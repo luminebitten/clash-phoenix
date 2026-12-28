@@ -609,7 +609,7 @@ pub(super) const HOTKEY_OPTIONS: &[Setting] = &[switch(
 
 // Layout
 
-const HOVER_JUMP: Toggle = toggle!(enable_hover_jump_navigator, true);
+const HOVER_JUMP: Toggle = toggle!(jump_to_hovered_group, false);
 
 pub(super) const DISPLAY: &[Setting] = &[
     switch(
@@ -622,7 +622,7 @@ pub(super) const DISPLAY: &[Setting] = &[
     ),
     switch(
         "settings.components.verge.layout.fields.pauseRenderTrafficStatsOnBlur",
-        toggle!(pause_render_traffic_stats_on_blur, false),
+        toggle!(pause_traffic_stats_on_blur, false),
     ),
     switch("settings.components.verge.layout.fields.hoverNavigator", HOVER_JUMP)
         .hint("settings.components.verge.layout.tooltips.hoverNavigator"),

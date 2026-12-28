@@ -185,7 +185,7 @@ async fn init_tray() -> bool {
                 if !WindowManager::has_main_window() {
                     WindowManager::show_main_window().await;
                 }
-                crate::desktop::notice(format!("System tray is unavailable: {err:#}"), true);
+                crate::desktop::notice(format!("System tray is unavailable: {err:#}"), crate::ui::Tone::Error);
             }
             false
         }
@@ -236,7 +236,7 @@ async fn init_verge_config_before_window() -> bool {
 }
 
 async fn init_service_manager() {
-    clash_verge_service_ipc::set_config(Some(service::ipc_config())).await;
+    phoenix_service::set_config(Some(service::ipc_config())).await;
 
     RUN_STATE.observe_current_health().await;
 }

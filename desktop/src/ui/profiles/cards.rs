@@ -197,7 +197,11 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
 
     menu = menu.separator();
     for (kind, id, label) in [
-        (SequenceKind::Rules, rules, t!("profiles.components.menu.editRules")),
+        (
+            SequenceKind::Rules,
+            rules.clone(),
+            t!("profiles.components.menu.editRules"),
+        ),
         (
             SequenceKind::Proxies,
             proxies.clone(),
@@ -213,6 +217,7 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
             kind,
             profile_uid: uid.clone(),
             companion_uid,
+            rules_uid: rules.clone(),
             groups_uid: groups.clone(),
             proxies_uid: proxies.clone(),
             merge_uid: merge.clone(),
@@ -884,7 +889,11 @@ fn render_footer(meta: &ProfileCardMeta, labels: &CardLabels, cx: &App) -> Div {
 }
 
 pub(super) fn render_global_enhancements(page: &ProfilesPage, window: &Window, cx: &Context<ProfilesPage>) -> Div {
-    let cols = if window.viewport_size().width >= px(620.) { 2 } else { 1 };
+    let cols = if crate::ui::caption::viewport(window).width >= px(620.) {
+        2
+    } else {
+        1
+    };
     let script_logs = page.chain_logs.get("Script");
     let script_error_count = script_logs.map_or(0, |logs| {
         logs.iter()

@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "TUN Mode automatically disabled due to service unavailable",
-          "autoDisableFailed": "Failed to disable TUN Mode automatically"
+          "autoDisableFailed": "Failed to disable TUN Mode automatically",
+          "notStarted": "تعذّر على {{core}} تشغيل TUN وهو يعمل الآن بدونه، لذا فإن التطبيقات الأخرى غير محمية. قد يكون برنامج آخر يستخدم المحوّل أو منفذ DNS رقم 53."
         }
       }
     },
@@ -313,17 +314,18 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "المنفذ {{oldPort}} مستخدم، لذا تعمل هذه الجلسة على {{newPort}}. لم يتغيّر إعدادك وسيُعاد تجربة {{oldPort}} عند التشغيل التالي.",
-        "automaticFallbackFailed": "فشل التبديل التلقائي لمنفذ الوكيل المختلط: {{error}}"
+        "automaticFallbackFailed": "فشل التبديل التلقائي لمنفذ الوكيل المختلط: {{error}}",
+        "sharedWithClashVerge": "تطبيق Clash Verge مفتوح ومضبوط على منفذ الوكيل نفسه ({{port}}). غيّر المنفذ في أحد التطبيقين ليعملا معًا."
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "الإصدار المستقر",
-        "alpha": "الإصدار التجريبي"
-      },
+      "notDownloaded": "لم تُنزّل بعد",
+      "versionUnknown": "الإصدار غير متاح",
+      "checkFailed": "تعذّر التحقق من التحديثات",
+      "bundledMissing": "نواة Mihomo مفقودة. أعد تثبيت Clash Phoenix.",
       "download": {
         "title": "تنزيل النواة",
-        "message": "{{name}} غير مضمّنة في التطبيق ويجب تنزيلها قبل استخدامها.",
+        "message": "هل تريد تنزيل نواة {{name}} والتبديل إليها؟ سيتحقق Phoenix من توافق ملفك الشخصي معها قبل التبديل.",
         "confirm": "تنزيل"
       }
     },
@@ -492,6 +494,8 @@
     "update": {
       "title": "إصدار جديد v{{version}}",
       "manual": "يستخدم هذا الإصدار التحديثات اليدوية.",
+      "connecting": "جارٍ الاتصال…",
+      "installing": "جارٍ التثبيت…",
       "actions": {
         "goToRelease": "الانتقال إلى صفحة الإصدارات",
         "update": "تحديث"
@@ -769,7 +773,7 @@
         "alreadyLatestVersion": "أنت تستخدم بالفعل أحدث إصدار من النواة",
         "changeSuccess": "تم تغيير النواة بنجاح",
         "changeFailed": "فشل تغيير النواة",
-        "coreFallback": "لم تعد Mihomo Alpha مضمّنة في التطبيق، لذلك تم الرجوع إلى نواة Mihomo. اخترها مجددًا من إعدادات نواة Clash لتنزيلها.",
+        "coreFallback": "النواة المحددة مفقودة، لذا انتقل Phoenix إلى Mihomo. حدد النواة المفقودة في إعدادات نواة Clash لتنزيلها مجددًا.",
         "geoDataUpdated": "تم تحديث البيانات الجغرافية"
       },
       "clashService": {
@@ -787,7 +791,10 @@
   },
   "statuses": {
     "clash": {
-      "restarting": "Restarting Core..."
+      "switching": "جارٍ تبديل النواة…",
+      "downloading": "جارٍ التنزيل…",
+      "updating": "جارٍ التحديث…",
+      "restarting": "جارٍ إعادة تشغيل النواة…"
     },
     "clashService": {
       "installing": "جاري تثبيت الخدمة...",

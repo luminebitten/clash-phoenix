@@ -221,7 +221,7 @@ async fn owned_service_core_uses_port(port: u16) -> bool {
             return false;
         }
     };
-    let response = match clash_verge_service_ipc::get_status(&credentials).await {
+    let response = match phoenix_service::get_status(&credentials).await {
         Ok(response) => response,
         Err(error) => {
             logging!(

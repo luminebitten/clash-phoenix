@@ -33,6 +33,10 @@ Connections, Phoenix saves how much data each visited site and app used in
 anywhere. Stopping keeps the saved history until it expires. **Clear history** deletes
 it at once.
 
+The Meow core can keep a traffic history of its own. Phoenix turns that off unless
+your profile sets `traffic-ledger`. Meow also notes engine events, such as failed
+starts, in a `logbook` folder. It does not record the sites you visit there.
+
 The operating system may keep notifications, clipboard history, launch entries,
 protocol associations, service settings and network preferences outside that directory.
 Close the client normally to let it restore managed settings. Check proxy and DNS
@@ -65,7 +69,8 @@ settings before removing the app if it previously stopped unexpectedly.
   you to install it. Turn off **Auto Check Update** in Settings to stop this. If the
   GitHub download fails or stalls, it is retried through update.hwdns.net or
   gh-proxy.org. Builds from source have no update feed unless one is compiled in, and
-  link to the release page instead. Optional Mihomo releases come from MetaCubeX.
+  link to the release page instead. Optional core
+  releases come from the GitHub pages of MetaCubeX, Clash Rust and Meow.
   Building from source downloads dependencies and runtime resources from their
   respective distributors.
 - **Backups.** WebDAV transfers go to the configured server. Scheduled backups can

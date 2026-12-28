@@ -174,37 +174,86 @@
     "groupsEditor": {
       "title": "编辑代理组",
       "errors": {
-        "nameRequired": "代理组名称不能为空",
-        "nameExists": "代理组名称已存在",
-        "membersRequired": "请至少选择一个代理节点或代理提供者，或勾选包含全部"
+        "nameRequired": "请输入名称",
+        "nameExists": "该名称已被使用",
+        "nameInRules": "规则正在使用 {{name}}，无法重命名",
+        "membersRequired": "请至少选择一个成员，或包含全部节点"
       },
       "fields": {
-        "type": "代理组类型",
-        "name": "代理组组名",
-        "icon": "代理组图标",
-        "proxies": "引入代理",
-        "provider": "引入代理集合",
-        "healthCheckUrl": "健康检查测试地址",
+        "type": "类型",
+        "name": "名称",
+        "icon": "图标 (URL)",
+        "provider": "代理集合",
+        "healthCheckUrl": "测试地址",
         "expectedStatus": "期望状态码",
-        "interval": "检查间隔",
-        "maxFailedTimes": "最大失败次数",
-        "interfaceName": "出站接口",
+        "interval": "测试间隔",
+        "maxFailedTimes": "重测前失败次数",
+        "interfaceName": "网络接口",
         "routingMark": "路由标记",
-        "filter": "过滤节点",
-        "excludeFilter": "排除节点",
-        "excludeType": "排除节点类型",
-        "includeAll": "引入所有出站代理、代理集合",
-        "includeAllProxies": "引入所有出站代理",
-        "includeAllProviders": "引入所有代理集合"
+        "filter": "仅保留匹配的名称",
+        "excludeFilter": "排除匹配的名称",
+        "excludeType": "排除这些节点类型",
+        "includeAll": "包含全部节点",
+        "includeAllProxies": "包含订阅自身的全部节点",
+        "includeAllProviders": "包含代理集合的全部节点"
       },
       "toggles": {
-        "lazy": "懒惰状态",
+        "lazy": "仅在使用该代理组时测试",
         "disableUdp": "禁用 UDP",
-        "hidden": "隐藏代理组"
+        "hidden": "在代理页隐藏"
       },
       "actions": {
-        "prepend": "添加前置代理组",
-        "append": "添加后置代理组"
+        "new": "新建代理组",
+        "back": "全部代理组",
+        "reset": "撤销对该代理组的所有更改",
+        "moveUp": "上移",
+        "moveDown": "下移"
+      },
+      "badges": {
+        "added": "新增",
+        "edited": "已改"
+      },
+      "types": {
+        "select": "手动选择",
+        "url-test": "最快节点",
+        "fallback": "首个可用节点",
+        "load-balance": "负载均衡",
+        "smart": "Smart",
+        "relay": "链式"
+      },
+      "tabs": {
+        "members": "成员",
+        "usedIn": "所在组",
+        "options": "选项"
+      },
+      "sections": {
+        "test": "连接测试",
+        "other": "其他设置"
+      },
+      "members": {
+        "groups": "代理组",
+        "builtin": "内置",
+        "nodes": "节点",
+        "selectAll": "全选",
+        "chosen": "已选 ({{count}})",
+        "missing": "订阅中已不存在"
+      },
+      "notes": {
+        "empty": "还没有代理组。",
+        "deleted": "保存后会删除该代理组。",
+        "nameLocked": "该名称来自订阅。",
+        "unavailable": "当前内核不支持",
+        "smartFallback": "当前内核会改用最快节点。",
+        "includeAll": "之后添加到订阅的节点会自动加入。",
+        "matches": "共 {{total}} 个节点，匹配 {{count}} 个",
+        "usedIn": "勾选需要把 {{name}} 作为可选项的代理组。",
+        "noMembers": "尚未选择任何内容。",
+        "loop": "会形成循环"
+      },
+      "position": {
+        "label": "在列表中的位置",
+        "first": "最前",
+        "last": "最后"
       }
     },
     "editor": {

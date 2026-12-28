@@ -14,7 +14,7 @@
   <img src="pt/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-O Clash Phoenix é um cliente desktop nativo para Mihomo escrito em Rust e GPUI. Ele é um projeto próprio e continua lendo os mesmos formatos de configuração e de perfis do Clash Verge, então você pode trazer seus perfis.
+O Clash Phoenix é um cliente desktop nativo para Mihomo, Clash Rust e Meow, escrito em Rust e GPUI. Ele é um projeto próprio e continua lendo os mesmos formatos de configuração e de perfis do Clash Verge, então você pode trazer seus perfis.
 
 Medido na v2.6.1 em uma máquina com Windows 11 (RTX 4070 SUPER) contra o build em Tauri do Clash Verge Rev: a tela Início fica utilizável em 220 ms contra 577 ms e usa por volta de 81 MiB contra 263 MiB de memória. Uma lista com 100k regras aparece em 345 ms contra 1,015 ms. Isso é só em uma máquina; o método está em [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md).
 
@@ -27,6 +27,30 @@ O seletor de temas tem 22 predefinições com busca e controle pelo teclado, al�
 ![A caixa de diálogo Adicionar nós criando um novo perfil a partir de links colados com regras copiadas de outro perfil](pt/add_nodes.png)
 
 Você pode colar links de compartilhamento (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) ou uma lista em Base64 em um perfil existente ou em um novo. URLs de assinatura web continuam sendo importadas como assinaturas. Um perfil novo pode copiar as regras, os provedores de regras e os grupos de proxy de outro perfil, e os grupos copiados usam os nós do novo perfil. Os nós adicionados sobrevivem às atualizações de assinatura, aparecem em Editar proxies e deixam os arquivos YAML locais intactos, incluindo comentários.
+
+## Escolher um núcleo
+
+![A caixa de diálogo Núcleo do Clash com o Mihomo em execução e o Clash Rust e o Meow baixados](pt/cores.png)
+
+O Mihomo vem com o aplicativo. Em Ajustes > Núcleo do Clash você também pode baixar o [Clash Rust](https://github.com/oxi-proxy/clash-rs) ou o [Meow](https://github.com/meow-rs/meow-rs), ou a versão alfa de qualquer um dos três, e alternar entre eles. O Phoenix primeiro verifica seu perfil com o novo núcleo. Se esse núcleo o rejeitar ou não iniciar, o anterior continua em execução.
+
+Na dúvida, fique com o Mihomo. Os perfis são escritos no formato dele, e é ele que aceita mais tipos de nó. O Clash Rust acrescenta o Tor e os grupos Smart, que aprendem qual nó funciona melhor em cada site. O editor de grupos oferece Smart enquanto o Clash Rust está selecionado; com os outros núcleos, um grupo assim usa o nó com menor latência. O Meow segue as regras e as configurações de DNS do Mihomo mais de perto que o Clash Rust. No Windows, o Meow leva cerca de seis segundos para iniciar com o TUN e reinicia sempre que você liga ou desliga o TUN.
+
+| | Mihomo 1.19.36 | Clash Rust 0.14.1 | Meow 0.33.3 |
+| --- | --- | --- | --- |
+| `ss`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria2`, `wireguard`, `socks5` | ✓ | ✓ | ✓ |
+| `http` | ✓ | – | ✓ |
+| `tuic` | ✓ | ✓ (versão 5) | – |
+| `ssh` | ✓ | ✓ | – |
+| `snell` | ✓ | – | ✓ (versão 3 ou posterior) |
+| `ssr`, `hysteria`, `mieru` | ✓ | – | – |
+| `tor` | – | ✓ (exceto Windows ARM64) | – |
+| `smux`, ECH, `encryption` do VLESS | ✓ | – | ✓ |
+| DNS sobre QUIC, detecção de domínios (sniffer) | ✓ | – | ✓ |
+| Tipos de regra do Mihomo | ✓ | a maioria | ✓ |
+| Grupos Smart | – | ✓ | – |
+
+Nenhum deles aceita um perfil com um tipo de nó que não conhece. Se faltar ao núcleo apenas o transporte de um nó, o Meow também recusa o perfil, enquanto o Clash Rust o carrega e esse nó não conecta. O Phoenix entrega a esses dois os nós VLESS com `network: http` e TLS como HTTP/2, que os servidores sing-box aceitam.
 
 ## Bloqueio de anúncios
 
@@ -46,7 +70,7 @@ Baixe um build em [Releases](https://github.com/luminebitten/clash-phoenix/relea
 
 O app verifica atualizações uma vez por dia, baixa em segundo plano e mostra um botão na barra lateral quando tiver uma pronta para instalar. Dá para desligar isso em Ajustes. O Linux foi testado em uma VM com Sway em Wayland nativo. O Hyprland e o macOS não foram testados na mão.
 
-Feche qualquer outro gerenciador de proxy antes de ativar o proxy do sistema ou o TUN, senão eles vão brigar por portas, DNS, TUN e pelo serviço. O Phoenix usa o próprio diretório de configuração (`io.github.georg1ewifey.clash-phoenix`) e não mexe na sua config do Verge. Na primeira execução ele oferece copiar suas assinaturas e configurações do Clash Verge. Também dá para fazer isso depois em Configurações > Configurações Avançadas do Phoenix.
+O Phoenix tem serviço e núcleo próprios. No Linux e no macOS, instale o serviço uma vez depois de atualizar da v2.8.0 ou anterior, em Ajustes > Núcleo do Clash > Instalar Serviço. Se usar o Clash Verge ao mesmo tempo, escolha portas diferentes e deixe só um dos aplicativos controlar o proxy do sistema, o DNS e o TUN. O Phoenix usa o próprio diretório de configuração (`io.github.georg1ewifey.clash-phoenix`) e não mexe na sua config do Verge. Na primeira execução ele oferece copiar suas assinaturas e configurações do Clash Verge. Também dá para fazer isso depois em Configurações > Configurações Avançadas do Phoenix.
 
 ## Atalhos
 
@@ -79,6 +103,6 @@ Dar push em uma tag de versão faz o GitHub Actions compilar e publicar todos os
 
 ## Créditos
 
-Começou a partir do [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) no commit [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Usa [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) e [Maple Mono](https://github.com/subframe7536/maple-font). Os temas embutidos usam a paleta [Rosé Pine](https://rosepinetheme.com/en/palette/) e outras. Todas as fontes, com licenças e atribuições completas, estão em [docs/NOTICE.md](NOTICE.md).
+Começou a partir do [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) no commit [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Usa [Mihomo](https://github.com/MetaCubeX/mihomo), [Clash Rust](https://github.com/oxi-proxy/clash-rs), [Meow](https://github.com/meow-rs/meow-rs), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) e [Maple Mono](https://github.com/subframe7536/maple-font). Os temas embutidos usam a paleta [Rosé Pine](https://rosepinetheme.com/en/palette/) e outras. Todas as fontes, com licenças e atribuições completas, estão em [docs/NOTICE.md](NOTICE.md).
 
 [Privacidade](../PRIVACY.md) · [Contribuir](../CONTRIBUTING.md) · [Changelog](../Changelog.md) · [GPL-3.0](../LICENSE)

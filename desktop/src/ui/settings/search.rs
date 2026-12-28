@@ -177,7 +177,7 @@ impl Settings {
         let fg = cx.theme().foreground;
         let accent = cx.theme().primary;
         let label = self.search.placeholder.clone();
-        let available = window.viewport_size().width - px(crate::ui::caption::WIDTH);
+        let available = crate::ui::caption::viewport(window).width - px(crate::ui::caption::width(cx));
         let compact = available < px(645.);
         let show_links = !searching || available >= px(980.);
         let show_back = self.search.target.is_some();

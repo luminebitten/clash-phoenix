@@ -48,6 +48,15 @@ pub(super) const COMPACT_BREAKPOINT_PX: f32 = 700.0;
 const SIDEBAR_WIDTH_PX: f32 = 224.0;
 const GROUP_ROW_HEIGHT_PX: f32 = 58.0;
 
+impl GroupSummary {
+    fn active_label(&self) -> Option<&str> {
+        self.chain_active_path
+            .as_deref()
+            .or(self.now.as_deref())
+            .or_else(|| (self.proxy_type != "Smart").then_some("-"))
+    }
+}
+
 pub(super) fn delay_color(tier: DelayTier, cx: &App) -> Hsla {
     let theme = cx.theme();
     match tier {
@@ -419,11 +428,7 @@ impl ProxiesPage {
         let name = SharedString::from(group.name.as_str());
         let hover_name = name.clone();
         let click_name = name.clone();
-        let active_subtitle = group
-            .chain_active_path
-            .as_deref()
-            .or(group.now.as_deref())
-            .unwrap_or("-");
+        let active_subtitle = group.active_label().unwrap_or(&group.proxy_type);
 
         let bg = if selected {
             theme.primary.opacity(if theme.is_dark() { 0.18 } else { 0.10 })
@@ -459,7 +464,7 @@ impl ProxiesPage {
                     let Some(verge) = this.verge.as_ref() else {
                         return;
                     };
-                    if *entering && !selected && verge.enable_hover_jump_navigator.unwrap_or(true) {
+                    if *entering && !selected && verge.jump_to_hovered_group.unwrap_or(false) {
                         let delay = verge.hover_jump_navigator_delay.unwrap_or(280);
                         let name = hover_name.clone();
                         let jump = cx.spawn_in(window, async move |this, cx| {
@@ -698,11 +703,6 @@ impl ProxiesPage {
     ) -> Div {
         let theme = cx.theme();
         let timeout_ms = effective_latency_timeout(self.verge.as_deref().map(Box::as_ref));
-        let active_label = group
-            .chain_active_path
-            .as_deref()
-            .or(group.now.as_deref())
-            .unwrap_or("-");
         let active_delay = group.now.as_deref().map_or(DelayValue::Untested, |now| {
             self.delays
                 .group(&group.name, timeout_ms)
@@ -761,15 +761,15 @@ impl ProxiesPage {
                                 theme.primary.opacity(0.35),
                             )),
                     )
-                    .child(
+                    .children(group.active_label().map(|label| {
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
                             .text_size(px(style::TEXT_SM))
                             .text_color(theme.muted_foreground)
-                            .child(label_text(active_label.to_owned())),
-                    )
+                            .child(label_text(label.to_owned()))
+                    }))
                     .when(active_delay != DelayValue::Untested, |this| {
                         let tier = active_delay.tier(timeout_ms);
                         let color = delay_color(tier, cx);

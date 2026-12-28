@@ -28,7 +28,7 @@ pub(super) fn open(summary: ClashVergeSummary, first_run: bool, window: &mut Win
     let focus_view = view.clone();
     window.open_dialog(cx, move |dialog, window, cx| {
         let importing = view.read(cx).importing;
-        let available = window.viewport_size();
+        let available = crate::ui::caption::viewport(window);
         let on_close_view = view.clone();
         let confirm = view.clone();
         dialog
@@ -167,9 +167,9 @@ fn format_success_notice(report: &ClashVergeImportReport) -> String {
 impl Render for VergeImportDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let available = window.viewport_size();
+        let available = crate::ui::caption::viewport(window);
         // Title, footer and padding take 137. Centering leaves the same margin above and below.
-        let margins = caption::CLEARANCE.max(35.) * 2.;
+        let margins = caption::clearance(cx).max(35.) * 2.;
         let body_max_h = (available.height - px(137. + margins)).max(px(120.));
 
         let summary_text = format::template(

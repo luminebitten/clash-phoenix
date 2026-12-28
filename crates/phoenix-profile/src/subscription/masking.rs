@@ -70,3 +70,46 @@ pub fn mask_err(err: &str) -> String {
     }
     result
 }
+
+/// Reduces every HTTP(S) URL embedded in a log string to its scheme and host.
+pub fn keep_url_origins(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut end = 0;
+    let lower = text.to_ascii_lowercase();
+    for (at, _) in lower.match_indices("://") {
+        if at < end || !(lower[..at].ends_with("http") || lower[..at].ends_with("https")) {
+            continue;
+        }
+        let start = at + 3;
+        result.push_str(&text[end..start]);
+        let rest = &text[start..];
+        let stop = rest.find(|c: char| c.is_whitespace() || c == '"').unwrap_or(rest.len());
+        // Brackets and parentheses can be part of the URL, including an IPv6 host.
+        let url = rest[..stop].trim_end_matches([')', ']', '\'', ':', ',', '.', ';']);
+        let authority_end = url.find(['/', '\\', '?', '#']).unwrap_or(url.len());
+        let authority = &url[..authority_end];
+        result.push_str(authority.rsplit_once('@').map_or(authority, |(_, host)| host));
+        if authority_end < url.len() {
+            result.push_str("/***");
+        }
+        end = start + url.len();
+    }
+    result.push_str(&text[end..]);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep_url_origins;
+
+    #[test]
+    fn keeps_ipv6_brackets_and_surrounding_text_but_no_credentials() {
+        assert_eq!(
+            keep_url_origins(r"Échec [HtTp://user:pass@[::1]:8080/sub?token=abc] and (HTTPS://Host\private)"),
+            "Échec [HtTp://[::1]:8080/***] and (HTTPS://Host/***)"
+        );
+        assert_eq!(keep_url_origins("http://[::1]/sub?token=abc"), "http://[::1]/***");
+        assert_eq!(keep_url_origins("http://[::1] is down"), "http://[::1] is down");
+        assert_eq!(keep_url_origins("https://a/foo(bar)?secret"), "https://a/***");
+    }
+}

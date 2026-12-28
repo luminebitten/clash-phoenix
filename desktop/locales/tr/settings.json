@@ -33,7 +33,8 @@
       "notifications": {
         "tunMode": {
           "autoDisabled": "Hizmet kullanılamadığı için TUN Modu otomatik olarak devre dışı bırakıldı",
-          "autoDisableFailed": "TUN Modu otomatik olarak devre dışı bırakılamadı"
+          "autoDisableFailed": "TUN Modu otomatik olarak devre dışı bırakılamadı",
+          "notStarted": "{{core}} TUN'u başlatamadı ve onsuz çalışıyor, bu nedenle diğer uygulamalar korunmuyor. Bağdaştırıcıyı veya DNS 53 numaralı bağlantı noktasını başka bir program kullanıyor olabilir."
         }
       }
     },
@@ -313,17 +314,18 @@
         "saved": "Port ayarları kaydedildi",
         "saveFailed": "Port ayarları kaydedilemedi",
         "automaticFallback": "{{oldPort}} portu kullanımda olduğu için bu oturum {{newPort}} portunu kullanıyor. Ayarınız değişmedi ve sonraki başlatmada {{oldPort}} yeniden denenecek.",
-        "automaticFallbackFailed": "Karma proxy portu otomatik olarak değiştirilemedi: {{error}}"
+        "automaticFallbackFailed": "Karma proxy portu otomatik olarak değiştirilemedi: {{error}}",
+        "sharedWithClashVerge": "Clash Verge açık ve aynı proxy portunu ({{port}}) kullanıyor. İkisinin de çalışması için uygulamalardan birinde portu değiştirin."
       }
     },
     "clashCore": {
-      "variants": {
-        "release": "Kararlı Sürüm",
-        "alpha": "Alfa Sürümü"
-      },
+      "notDownloaded": "İndirilmedi",
+      "versionUnknown": "Sürüm bilgisi yok",
+      "checkFailed": "Güncellemeler kontrol edilemedi",
+      "bundledMissing": "Mihomo bulunamadı. Clash Phoenix uygulamasını yeniden yükleyin.",
       "download": {
         "title": "Çekirdeği İndir",
-        "message": "{{name}} uygulamayla birlikte gelmez ve kullanılmadan önce indirilmesi gerekir.",
+        "message": "{{name}} indirilip bu çekirdeğe geçilsin mi? Phoenix geçişten önce profilinizi yeni çekirdekle kontrol eder.",
         "confirm": "İndir"
       }
     },
@@ -492,6 +494,8 @@
     "update": {
       "title": "Yeni Sürüm v{{version}}",
       "manual": "Bu derleme elle güncellemeleri kullanır.",
+      "connecting": "Bağlanıyor…",
+      "installing": "Yükleniyor…",
       "actions": {
         "goToRelease": "Sürüm Sayfasına Git",
         "update": "Güncelle"
@@ -769,7 +773,7 @@
         "alreadyLatestVersion": "Zaten en yeni çekirdek sürümünü kullanıyorsunuz",
         "changeSuccess": "Çekirdek başarıyla değiştirildi",
         "changeFailed": "Çekirdek değiştirilemedi",
-        "coreFallback": "Mihomo Alpha artık uygulamayla birlikte gelmediği için Mihomo çekirdeğine geri dönüldü. İndirmek için Clash Çekirdeği ayarlarından yeniden seçin.",
+        "coreFallback": "Seçilen çekirdek bulunamadığından Phoenix, Mihomo çekirdeğine geçti. Eksik çekirdeği tekrar indirmek için Clash Çekirdeği ayarlarından seçin.",
         "geoDataUpdated": "GeoData Güncellendi"
       },
       "clashService": {
@@ -787,6 +791,9 @@
   },
   "statuses": {
     "clash": {
+      "switching": "Çekirdek değiştiriliyor…",
+      "downloading": "İndiriliyor…",
+      "updating": "Güncelleniyor…",
       "restarting": "Çekirdek Yeniden Başlatılıyor..."
     },
     "clashService": {

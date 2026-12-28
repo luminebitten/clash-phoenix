@@ -604,7 +604,7 @@ impl Render for NodePicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let height = px(46. * self.members.len() as f32)
             .min(px(500.))
-            .min(window.viewport_size().height * 0.65);
+            .min(crate::ui::caption::viewport(window).height * 0.65);
         div()
             .relative()
             .w(px(300.))
@@ -675,7 +675,7 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
         // Scrolls in a short window so the buttons below stay in reach.
         let list = div()
             .id("cards-list")
-            .max_h((window.viewport_size().height - px(260.)).max(px(120.)))
+            .max_h((crate::ui::caption::viewport(window).height - px(260.)).max(px(120.)))
             .overflow_y_scroll()
             .child(column().gap(px(4.)).py(px(8.)).children(card_rows(&home, &draft, cx)));
         let reset = Button::new("cards-reset")
@@ -712,7 +712,7 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
         dialog
             .centered()
             .entrance(gpui_component::dialog::DialogEntrance::Fade)
-            .w(px(444.).min(window.viewport_size().width - px(40.)))
+            .w(px(444.).min(crate::ui::caption::viewport(window).width - px(40.)))
             .title(
                 div()
                     .text_size(px(style::TEXT_TITLE))
@@ -728,7 +728,7 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
 
 impl Home {
     pub(super) fn grid(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let wide = window.viewport_size().width >= px(900.);
+        let wide = crate::ui::caption::viewport(window).width >= px(900.);
         let verge = &self.snapshot.verge;
         let mut shown = card_order(verge.home_cards.as_ref());
         shown.retain(|key| visible(verge, key));
@@ -746,7 +746,7 @@ impl Home {
     }
 
     fn card_row(&self, (left, right): super::CardPair, window: &Window, cx: &Context<Self>) -> Div {
-        let width = window.viewport_size().width;
+        let width = crate::ui::caption::viewport(window).width;
         let small_header = width >= px(900.) && width < px(1090.);
         let card = |key: &str| match key {
             "profile" => Some(self.profile_card(cx)),
@@ -988,13 +988,15 @@ impl Home {
                 .disabled(!can_test)
                 .on_click(cx.listener(|view, _, _, cx| view.test_group(cx))),
             )
-            .child(
-                small_icon("node-sort", sort_icon, sort_tip, cx).on_click(cx.listener(|view, _, _, cx| {
-                    view.sort = view.sort.next();
-                    super::SORT.set(&view.sort, cx);
-                    cx.notify();
-                })),
-            )
+            .when(leaf.is_some_and(|level| level.selectable), |row| {
+                row.child(
+                    small_icon("node-sort", sort_icon, sort_tip, cx).on_click(cx.listener(|view, _, _, cx| {
+                        view.sort = view.sort.next();
+                        super::SORT.set(&view.sort, cx);
+                        cx.notify();
+                    })),
+                )
+            })
             .child(open_proxies.on_click(|_, _, _| desktop::navigate(Page::Proxies)))
             .into_any_element();
         let title = title_text(t!("home.components.currentProxy.title"));
@@ -1075,7 +1077,7 @@ impl Home {
             .when(current.is_some() && !direct, |d| {
                 d.child(chip(delay.format_label(timeout), delay_color(delay, timeout, cx), cx).ml(px(8.)))
             });
-        let inline = levels.len() == 1 && !direct && !global;
+        let inline = matches!(levels.as_slice(), [level] if level.selectable) && !global;
         let mut selects = if inline {
             row().w_full().gap(px(8.))
         } else {
@@ -1126,7 +1128,7 @@ impl Home {
                 button
                     .dropdown_menu(move |menu, window, cx| {
                         let mut menu = menu
-                            .max_h(px(500.).min(window.viewport_size().height * 0.65))
+                            .max_h(px(500.).min(crate::ui::caption::viewport(window).height * 0.65))
                             .scrollable(true)
                             .min_w(px(220.));
                         let Some(owner) = home.upgrade() else { return menu };
@@ -1137,6 +1139,7 @@ impl Home {
                                 .view
                                 .as_ref()
                                 .and_then(|v| super::node::chain(v, &group).pop())
+                                .filter(|level| level.selectable)
                                 .and_then(|level| level.current)
                                 .map(|member| member.name);
                             let summary =
@@ -1190,7 +1193,7 @@ impl Home {
             });
         }
         // Keep deep chains readable even inside narrow cards.
-        let indices: Vec<_> = (0..levels.len()).collect();
+        let indices: Vec<_> = (0..levels.len()).filter(|&index| levels[index].selectable).collect();
         for row_levels in indices.chunks(2) {
             let mut line = row()
                 .gap(px(8.))
@@ -2075,6 +2078,7 @@ mod tests {
             group: "A".into(),
             current: None,
             member_count: 1,
+            selectable: true,
         }];
         assert!(target.matches(1, &levels));
         assert!(!target.matches(2, &levels));

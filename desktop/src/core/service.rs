@@ -1,5 +1,5 @@
 use crate::{
-    config::{Config, runtime::RuntimeSnapshot},
+    config::{Config, IClashTemp, runtime::RuntimeSnapshot},
     core::{
         handle::Handle,
         notify::NoticeStatus,
@@ -13,14 +13,14 @@ use crate::{
     utils::dirs,
 };
 use anyhow::{Context as _, Result, bail};
-use clash_verge_service_ipc::{
+use parking_lot::Mutex;
+use phoenix_config_render::runtime_bundle::collect_runtime_bundle;
+use phoenix_logging::{Type, logging};
+use phoenix_service::{
     MacosProxyConfig, OwnerCredentials, OwnerIdentity, OwnerSessionProof, ProtocolInfo, ProxyApplyOutcome,
     RemoteProvider, RuntimeAsset, RuntimeBundle, ServiceErrorCode, StageRuntimeOutcome, StartClashRequest,
     WriterConfig,
 };
-use parking_lot::Mutex;
-use phoenix_config_render::runtime_bundle::collect_runtime_bundle;
-use phoenix_logging::{Type, logging};
 use std::{
     path::Path,
     sync::{
@@ -30,15 +30,12 @@ use std::{
     time::Duration,
 };
 
-mod coexistence;
 mod geo;
 mod install;
 mod owner;
 mod providers;
 mod runtime_files;
 
-#[cfg(any(windows, test))]
-pub(super) use coexistence::SharedCoreInUse;
 pub(crate) use geo::sync_runtime_geo_by_service;
 #[cfg(target_os = "windows")]
 pub(super) use install::run_maybe_elevated;
@@ -143,7 +140,7 @@ pub(super) fn active_service_capabilities() -> ServiceCapabilities {
 /// there as soon as the core behind it may not be ours.
 fn clear_active_service_session() {
     ACTIVE_SERVICE_SESSION.lock().take();
-    if let Err(error) = dirs::sidecar_ipc_path().and_then(|path| use_core_endpoint(&path)) {
+    if let Err(error) = dirs::sidecar_ipc_path().and_then(|path| use_core_endpoint(&path, None)) {
         logging!(
             error,
             Type::Service,
@@ -152,8 +149,8 @@ fn clear_active_service_session() {
     }
 }
 
-fn use_core_endpoint(path: &Path) -> Result<()> {
-    Handle::mihomo().update_socket_path(dirs::path_to_str(path)?.to_owned())?;
+fn use_core_endpoint(path: &Path, secret: Option<&str>) -> Result<()> {
+    Handle::mihomo().update_endpoint(dirs::path_to_str(path)?, secret)?;
     Ok(())
 }
 
@@ -180,7 +177,7 @@ async fn collect_service_runtime_bundle(runtime: &RuntimeSnapshot) -> Result<Run
     let clash_core = verge_config.latest_arc().get_valid_clash_core();
     drop(verge_config);
 
-    let bin_path = dirs::clash_core_path(&clash_core)?;
+    let bin_path = dirs::clash_core_path(clash_core)?;
     let plan = collect_runtime_bundle(runtime.config()?, Some(&runtime.yaml), &dirs::app_home_dir()?)?;
     Ok(RuntimeBundle {
         yaml: plan.yaml.into_owned(),
@@ -223,7 +220,7 @@ pub(super) async fn stage_runtime_by_service(runtime: &RuntimeSnapshot) -> Resul
     let credentials = current_owner_credentials()?;
     let runtime = collect_service_runtime_bundle(runtime).await?;
 
-    let response = clash_verge_service_ipc::stage_runtime(&credentials, &session, &runtime)
+    let response = phoenix_service::stage_runtime(&credentials, &session, &runtime)
         .await
         .context("无法连接到Clash Phoenix Service")?;
     if response.code > 0 {
@@ -272,7 +269,7 @@ fn record_service_start_refusal<E: RunStateEnv>(
 
 /// Sidecar stays blocked until a reinstall replaces the residual helper, so ask for repair.
 pub(super) fn record_residual_service(error: &anyhow::Error) {
-    if let Some(residual) = error.downcast_ref::<clash_verge_service_ipc::execution::ResidualServiceError>() {
+    if let Some(residual) = error.downcast_ref::<phoenix_service::execution::ResidualServiceError>() {
         RUN_STATE.observe(ServiceHealth::Unavailable(residual.to_string()));
     }
 }
@@ -284,20 +281,14 @@ async fn start_with_existing_service(runtime: &RuntimeSnapshot, capabilities: Se
 
     let credentials = current_owner_credentials()?;
     let core_endpoint = dirs::ipc_path()?;
+    let secret = IClashTemp::controller_secret(runtime.config()?);
     let runtime = collect_service_runtime_bundle(runtime).await?;
     let request = StartClashRequest {
         runtime,
         proposed_session_token: generate_service_session_token()?,
         macos_proxy: None,
     };
-    // The Service replaces whatever core it is running, so ask last.
-    coexistence::claim_core_start(&credentials, &request.proposed_session_token)
-        .await
-        .inspect_err(|_| {
-            tracing::Span::current().record("outcome", "not-claimed");
-        })?;
-
-    let response = match clash_verge_service_ipc::start_clash(&credentials, &request).await {
+    let response = match phoenix_service::start_clash(&credentials, &request).await {
         Ok(response) => response,
         Err(error) => {
             tracing::Span::current().record("outcome", "ipc-unreachable");
@@ -347,7 +338,7 @@ async fn start_with_existing_service(runtime: &RuntimeSnapshot, capabilities: Se
         }),
         capabilities,
     });
-    use_core_endpoint(&core_endpoint)?;
+    use_core_endpoint(&core_endpoint, secret.as_deref())?;
 
     // PAC follows the Running Mode; the caller opens it via `core_started(Service)`.
     start_owner_monitor();
@@ -386,13 +377,13 @@ pub(super) async fn get_clash_logs_by_service() -> Result<Vec<String>> {
     // Frontend-polled: no per-call logging here.
     let credentials = current_owner_credentials()?;
     let (generation, response) = capture_generation_before(&OWNER_MONITOR_GENERATION, || {
-        clash_verge_service_ipc::get_clash_logs(&credentials)
+        phoenix_service::get_clash_logs(&credentials)
     })
     .await;
     let response = response.context("无法连接到Clash Phoenix Service")?;
 
     if response.code > 0 {
-        if response.code == clash_verge_service_ipc::ServiceErrorCode::NotActive as u16 {
+        if response.code == phoenix_service::ServiceErrorCode::NotActive as u16 {
             recover_after_owner_loss(generation, OwnerRecoveryReason::Displaced, None).await;
         }
         let err_msg = response.message;
@@ -405,12 +396,12 @@ pub(super) async fn get_clash_logs_by_service() -> Result<Vec<String>> {
 pub(crate) async fn get_clash_log_snapshot_by_service() -> Result<String> {
     let credentials = current_owner_credentials()?;
     let (generation, response) = capture_generation_before(&OWNER_MONITOR_GENERATION, || {
-        clash_verge_service_ipc::get_clash_log_snapshot(&credentials)
+        phoenix_service::get_clash_log_snapshot(&credentials)
     })
     .await;
     let response = response.context("无法连接到Clash Phoenix Service")?;
     if response.code > 0 {
-        if response.code == clash_verge_service_ipc::ServiceErrorCode::NotActive as u16 {
+        if response.code == phoenix_service::ServiceErrorCode::NotActive as u16 {
             recover_after_owner_loss(generation, OwnerRecoveryReason::Displaced, None).await;
         }
         bail!(response.message);
@@ -439,7 +430,7 @@ pub(super) async fn stop_core_by_service() -> Result<()> {
             return Err(error);
         }
     };
-    let response = match clash_verge_service_ipc::stop_clash(&credentials, &session).await {
+    let response = match phoenix_service::stop_clash(&credentials, &session).await {
         Ok(response) => response,
         Err(error) => {
             start_owner_monitor();
@@ -450,8 +441,8 @@ pub(super) async fn stop_core_by_service() -> Result<()> {
     if response.code > 0 {
         if matches!(
             response.code,
-            code if code == clash_verge_service_ipc::ServiceErrorCode::NotActive as u16
-                || code == clash_verge_service_ipc::ServiceErrorCode::StaleOwnerSession as u16
+            code if code == phoenix_service::ServiceErrorCode::NotActive as u16
+                || code == phoenix_service::ServiceErrorCode::StaleOwnerSession as u16
         ) {
             recover_after_owner_loss_while_locked(OwnerRecoveryReason::Displaced).await;
         } else {
@@ -471,7 +462,6 @@ pub(super) async fn stop_core_by_service() -> Result<()> {
     }
 
     clear_active_service_session();
-    coexistence::forget_session().await;
     tracing::Span::current().record("outcome", "stopped");
     logging!(info, Type::Service, "服务成功停止核心");
     Ok(())
@@ -480,7 +470,7 @@ pub(super) async fn stop_core_by_service() -> Result<()> {
 pub(crate) async fn update_writer_by_service(writer: &WriterConfig) -> Result<()> {
     let credentials = current_owner_credentials()?;
     let session = active_service_session()?;
-    let response = clash_verge_service_ipc::update_writer(&credentials, &session, writer)
+    let response = phoenix_service::update_writer(&credentials, &session, writer)
         .await
         .context("无法连接到Clash Phoenix Service")?;
     if response.code > 0 {
@@ -506,7 +496,7 @@ pub(super) async fn set_system_proxy_by_service_with_session(
     session: &OwnerSessionProof,
 ) -> Result<ProxyApplyOutcome> {
     let credentials = current_owner_credentials()?;
-    let response = clash_verge_service_ipc::set_system_proxy(&credentials, session, proxy)
+    let response = phoenix_service::set_system_proxy(&credentials, session, proxy)
         .await
         .context("无法连接到Clash Phoenix Service")?;
     if response.code > 0 {
@@ -550,17 +540,12 @@ async fn wait_for_service_ipc() -> Result<()> {
     }
 }
 
-pub(crate) const fn ipc_config() -> clash_verge_service_ipc::IpcConfig {
-    clash_verge_service_ipc::IpcConfig {
+pub(crate) const fn ipc_config() -> phoenix_service::IpcConfig {
+    phoenix_service::IpcConfig {
         default_timeout: Duration::from_millis(1000),
         retry_delay: Duration::from_millis(500),
         max_retries: 20,
     }
-}
-
-/// Lets callers refuse before they stop a core for an uninstall that will not happen.
-pub(super) async fn ensure_uninstall_allowed() -> Result<()> {
-    coexistence::ensure_change_allowed(PendingAction::Uninstall).await
 }
 
 /// Returns what the Service said it supports, so that its session need not ask again.
@@ -589,7 +574,6 @@ async fn confirm_for_core_start() -> Result<ServiceCapabilities> {
 pub(crate) async fn change_service(action: PendingAction) -> Result<()> {
     // Box the large operation future once instead of carrying it in every caller.
     let change = Box::pin(async move {
-        coexistence::ensure_change_allowed(action).await?;
         // Atomically record the request and capture the Sidecar allowance it clears.
         let sidecar_allowed_before = RUN_STATE.request_action(action);
 
@@ -689,7 +673,7 @@ mod tests {
 
     #[tokio::test]
     async fn refused_core_start_can_continue_with_sidecar() -> anyhow::Result<()> {
-        use clash_verge_service_ipc::ServiceErrorCode;
+        use phoenix_service::ServiceErrorCode;
         for code in [
             ServiceErrorCode::InvalidInstallLocation,
             ServiceErrorCode::InvalidRuntimeAsset,
@@ -701,7 +685,7 @@ mod tests {
                 &store,
                 super::ServiceStartRefusal {
                     code: code as u16,
-                    core_path: "/fixture/service-core/verge-mihomo".into(),
+                    core_path: "/fixture/service-core/phoenix-mihomo".into(),
                     message: "no administrator-approved copy is installed".into(),
                 },
             );
@@ -726,8 +710,8 @@ mod tests {
         let _ = super::record_service_start_refusal(
             &store,
             super::ServiceStartRefusal {
-                code: clash_verge_service_ipc::ServiceErrorCode::ProxyClearFailed as u16,
-                core_path: "/fixture/service-core/verge-mihomo".into(),
+                code: phoenix_service::ServiceErrorCode::ProxyClearFailed as u16,
+                core_path: "/fixture/service-core/phoenix-mihomo".into(),
                 message: "SystemConfiguration operation failed: lock preferences (status 3002)".into(),
             },
         );

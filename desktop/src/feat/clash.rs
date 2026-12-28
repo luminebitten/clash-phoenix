@@ -2,7 +2,7 @@ use super::FeatResult;
 use crate::core::notify::NoticeStatus;
 use crate::core::notify::{Refresh, announce};
 use crate::{
-    config::{Config, MixedPort, profiles::save_committed_profiles},
+    config::{ClashCore, Config, MixedPort, profiles::save_committed_profiles},
     core::{
         CoreManager, handle,
         manager::{CoreFailure, RunningMode},
@@ -31,12 +31,12 @@ pub async fn restart_core() -> FeatResult {
     Ok(())
 }
 
-pub async fn change_clash_core(core: &str) -> anyhow::Result<()> {
-    logging!(info, Type::Config, "changing core to {core}");
+pub async fn change_clash_core(core: ClashCore) -> anyhow::Result<()> {
+    logging!(info, Type::Config, "changing core to {}", core.id());
     logging_error!(Type::Core, save_committed_profiles().await);
-    let result = CoreManager::global().change_core(&core.into()).await;
+    let result = CoreManager::global().change_core(core).await;
     match &result {
-        Ok(()) => handle::Handle::notice(NoticeStatus::ConfigCoreChangeSuccess, core),
+        Ok(()) => handle::Handle::notice(NoticeStatus::ConfigCoreChangeSuccess, core.display_name()),
         // Titled as a failed core change, the notice would say the opposite of what happened.
         Err(error) if CoreManager::core_was_changed(error) => {
             logging!(warn, Type::Core, "{error:#}");

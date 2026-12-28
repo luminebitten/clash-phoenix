@@ -80,7 +80,7 @@ verge_registry! {
     enable_traffic_history => ([ClashConfig] AfterCommit TrafficHistory);
     enable_memory_usage => NoEffect;
     enable_group_icon => NoEffect;
-    pause_render_traffic_stats_on_blur => NoEffect;
+    pause_traffic_stats_on_blur => NoEffect;
     common_tray_icon => [TrayIcon];
     #[cfg(target_os = "macos")]
     tray_icon => [TrayIcon];
@@ -159,7 +159,7 @@ verge_registry! {
     tray_inline_outbound_modes => [TrayMenu];
     enable_auto_light_weight_mode => [Lightweight];
     auto_light_weight_minutes => NoEffect;
-    enable_hover_jump_navigator => NoEffect;
+    jump_to_hovered_group => NoEffect;
     hover_jump_navigator_delay => NoEffect;
     enable_external_controller => [RestartCore];
 }

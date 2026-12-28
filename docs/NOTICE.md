@@ -17,6 +17,16 @@ Its source notices identify the original authors and revision.
 
 - [Phoenix artwork](../desktop/icons/phoenix.svg) is the source for the application
   and status icons. It is distributed with this project under the project license.
+- The [core icons](../desktop/assets/cores) are resized to 256 × 256 from
+  [Clash Nyanpasu](https://github.com/libnyanpasu/clash-nyanpasu/tree/6ea4cfc95dc4cba867123389fdb7d81b487f5d8b/frontend/nyanpasu/src/assets/image/core).
+  Nyanpasu's [credits](https://github.com/libnyanpasu/clash-nyanpasu/blob/6ea4cfc95dc4cba867123389fdb7d81b487f5d8b/credits/components.toml)
+  list [clash-rs](https://github.com/oxi-proxy/clash-rs) under
+  [Apache 2.0](https://github.com/libnyanpasu/clash-nyanpasu/blob/6ea4cfc95dc4cba867123389fdb7d81b487f5d8b/credits/licenses/clash-rs-LICENSE.txt)
+  with a [notice](https://github.com/libnyanpasu/clash-nyanpasu/blob/6ea4cfc95dc4cba867123389fdb7d81b487f5d8b/credits/licenses/clash-rs-NOTICE.txt)
+  covering builds with TUIC, and [Meow](https://github.com/meow-rs/meow-rs)
+  (© 2026 Max Lv) under the [MIT License](https://github.com/libnyanpasu/clash-nyanpasu/blob/6ea4cfc95dc4cba867123389fdb7d81b487f5d8b/credits/licenses/meow-LICENSE.txt).
+  The Mihomo entry covers its release branches and specifies no separate
+  license for the `clash.meta.png` artwork used here as `mihomo.png`.
 - [Maple Mono NF](https://github.com/subframe7536/maple-font) uses the
   [SIL Open Font License](../desktop/assets/fonts/MapleMono-LICENSE.txt).
 - Country flags on Windows come from [Twemoji](https://github.com/jdecked/twemoji) artwork,
@@ -36,7 +46,10 @@ Its source notices identify the original authors and revision.
 ## Runtime components
 
 Rust dependency versions and source locations are recorded in [Cargo.lock](../Cargo.lock).
-The core, privileged service helpers and geographic data have separate release cycles.
-[Preparation metadata](../xtask/src/config.rs) identifies their sources and versions.
+[phoenix-service](../crates/phoenix-service) adapts the GPL-3.0
+[clash-verge-service-ipc 2.8.2](https://github.com/clash-verge-rev/clash-verge-service-ipc/tree/3e06ff153e9cb19ae20e0a61f861b371d3f7b2aa)
+source from the Clash Verge Rev contributors. Phoenix builds its service helpers
+from this workspace. [Preparation](../xtask/src/prepare.rs) downloads Mihomo and
+geographic data separately.
 Redistributors should retain license and attribution files and provide corresponding
 source for the specific binaries they distribute.

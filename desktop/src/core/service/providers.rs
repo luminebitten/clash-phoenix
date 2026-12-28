@@ -12,13 +12,13 @@ use crate::{
     utils::dirs,
 };
 use anyhow::{Result, anyhow, bail};
-use clash_verge_service_ipc::{OwnerCredentials, OwnerSessionProof, RuntimeFileOutcome, RuntimeFileRequest};
 use phoenix_config_render::runtime_bundle::{
     RemoteProviderRef,
     readback::{FileIdentity, ProviderLoadTimes},
     remote_providers_of,
 };
 use phoenix_logging::{Type, logging};
+use phoenix_service::{OwnerCredentials, OwnerSessionProof, RuntimeFileOutcome, RuntimeFileRequest};
 use phoenix_task::{
     draft::Draft,
     scheduled_task::{self, Mailbox, Next, ScheduledTask},

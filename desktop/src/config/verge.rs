@@ -1,4 +1,4 @@
-use crate::config::Config;
+use crate::config::{ClashCore, Config};
 use crate::{
     config::{DEFAULT_PAC, deserialize_encrypted, patch_opt_field, serialize_encrypted},
     constants::network,
@@ -42,7 +42,8 @@ pub struct IVerge {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enable_group_icon: Option<bool>,
 
-    pub pause_render_traffic_stats_on_blur: Option<bool>,
+    /// Until 2.7 this was on by default and saved for everyone, under a name that is no longer read.
+    pub pause_traffic_stats_on_blur: Option<bool>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub common_tray_icon: Option<bool>,
@@ -112,6 +113,7 @@ pub struct IVerge {
     pub web_ui_list: Option<Vec<String>>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "current_core_name")]
     pub clash_core: Option<String>,
 
     /// format: {func},{key}
@@ -232,7 +234,8 @@ pub struct IVerge {
     /// 自动进入轻量模式的延迟（分钟）
     pub auto_light_weight_minutes: Option<u64>,
 
-    pub enable_hover_jump_navigator: Option<bool>,
+    /// Until 2.8 this was on by default and saved for everyone, under a name that is no longer read.
+    pub jump_to_hovered_group: Option<bool>,
 
     /// 代理页面自动滚动延迟（毫秒）
     pub hover_jump_navigator_delay: Option<u64>,
@@ -357,11 +360,16 @@ pub(crate) fn take_core_fallback_notice() -> bool {
     PENDING_CORE_FALLBACK_NOTICE.swap(false, Ordering::Relaxed)
 }
 
-impl IVerge {
-    pub const VALID_CLASH_CORES: &'static [&'static str] = &["verge-mihomo", "verge-mihomo-alpha"];
-    /// The only core shipped with the app; the others are downloaded on demand.
-    pub const BUNDLED_CLASH_CORE: &'static str = "verge-mihomo";
+/// Settings from Clash Verge, and from earlier versions of this app, name the cores after Clash Verge.
+fn current_core_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    let core = Option::<String>::deserialize(deserializer)?;
+    Ok(core.map(|core| match core.trim().strip_prefix("verge-mihomo") {
+        Some(variant) => format!("phoenix-mihomo{variant}").into(),
+        None => core,
+    }))
+}
 
+impl IVerge {
     pub async fn validate_and_fix_config() -> Result<()> {
         let config_path = dirs::verge_path()?;
         let mut config = match help::read_yaml::<Self>(&config_path).await {
@@ -371,28 +379,39 @@ impl IVerge {
 
         let mut needs_fix = false;
 
+        // The only core earlier versions could download.
+        if let Err(error) = dirs::rename_downloaded_core(ClashCore::MihomoAlpha) {
+            logging!(
+                warn,
+                Type::Config,
+                "could not keep the downloaded core {}: {error:#}",
+                ClashCore::MihomoAlpha.id()
+            );
+        }
+
         if let Some(ref core) = config.clash_core {
-            let core_str = core.trim();
-            if core_str.is_empty() || !Self::VALID_CLASH_CORES.contains(&core_str) {
+            let known = ClashCore::from_id(core);
+            if known.is_none() {
                 logging!(
                     warn,
                     Type::Config,
-                    "启动时发现无效的clash_core配置: '{}', 将自动修正为 'verge-mihomo'",
+                    "启动时发现无效的clash_core配置: '{}', 将自动修正为 'phoenix-mihomo'",
                     core
                 );
-                config.clash_core = Some("verge-mihomo".into());
+                config.clash_core = Some("phoenix-mihomo".into());
                 needs_fix = true;
-            } else if core_str != Self::BUNDLED_CLASH_CORE
-                && !dirs::clash_core_path(core_str).is_ok_and(|path| path.is_file())
-                && dirs::adopt_legacy_core(core_str).is_err()
+            } else if let Some(known) = known
+                && !known.is_bundled()
+                && !dirs::clash_core_path(known).is_ok_and(|path| path.is_file())
+                && dirs::adopt_legacy_core(known).is_err()
             {
                 logging!(
                     warn,
                     Type::Config,
                     "clash core {core} is not installed, falling back to {}",
-                    Self::BUNDLED_CLASH_CORE
+                    ClashCore::BUNDLED.id()
                 );
-                config.clash_core = Some(Self::BUNDLED_CLASH_CORE.into());
+                config.clash_core = Some(ClashCore::BUNDLED.id().into());
                 needs_fix = true;
                 PENDING_CORE_FALLBACK_NOTICE.store(true, Ordering::Relaxed);
             }
@@ -400,9 +419,9 @@ impl IVerge {
             logging!(
                 info,
                 Type::Config,
-                "启动时发现未配置clash_core, 将设置为默认值 'verge-mihomo'"
+                "启动时发现未配置clash_core, 将设置为默认值 'phoenix-mihomo'"
             );
-            config.clash_core = Some("verge-mihomo".into());
+            config.clash_core = Some("phoenix-mihomo".into());
             needs_fix = true;
         }
 
@@ -432,8 +451,11 @@ impl IVerge {
         config_draft.apply();
     }
 
-    pub fn get_valid_clash_core(&self) -> String {
-        self.clash_core.clone().unwrap_or_else(|| "verge-mihomo".into())
+    pub fn get_valid_clash_core(&self) -> ClashCore {
+        self.clash_core
+            .as_deref()
+            .and_then(ClashCore::from_id)
+            .unwrap_or(ClashCore::BUNDLED)
     }
 
     pub async fn new() -> Self {
@@ -463,7 +485,7 @@ impl IVerge {
         Self {
             app_log_max_size: Some(128),
             app_log_max_count: Some(8),
-            clash_core: Some("verge-mihomo".into()),
+            clash_core: Some("phoenix-mihomo".into()),
             language: Some(phoenix_i18n::system_language().into()),
             theme_mode: Some("dracula".into()),
             #[cfg(not(target_os = "windows"))]
@@ -475,7 +497,7 @@ impl IVerge {
             enable_memory_usage: Some(true),
             enable_group_icon: Some(true),
             // An unfocused window is often still in view, such as on another monitor.
-            pause_render_traffic_stats_on_blur: Some(false),
+            pause_traffic_stats_on_blur: Some(false),
             #[cfg(target_os = "macos")]
             tray_icon: Some("monochrome".into()),
             menu_icon: Some("monochrome".into()),
@@ -486,7 +508,7 @@ impl IVerge {
             tun_tray_icon: Some(false),
             enable_auto_launch: Some(false),
             enable_silent_start: Some(false),
-            enable_hover_jump_navigator: Some(true),
+            jump_to_hovered_group: Some(false),
             hover_jump_navigator_delay: Some(280),
             enable_system_proxy: Some(false),
             proxy_auto_config: Some(false),
@@ -556,7 +578,7 @@ impl IVerge {
         patch_opt_field!(self, patch, enable_traffic_history);
         patch_opt_field!(self, patch, enable_memory_usage);
         patch_opt_field!(self, patch, enable_group_icon);
-        patch_opt_field!(self, patch, pause_render_traffic_stats_on_blur);
+        patch_opt_field!(self, patch, pause_traffic_stats_on_blur);
         #[cfg(target_os = "macos")]
         patch_opt_field!(self, patch, tray_icon);
         patch_opt_field!(self, patch, menu_icon);
@@ -595,7 +617,7 @@ impl IVerge {
         patch_opt_field!(self, patch, direct_apps);
         patch_opt_field!(self, patch, enable_auto_launch);
         patch_opt_field!(self, patch, enable_silent_start);
-        patch_opt_field!(self, patch, enable_hover_jump_navigator);
+        patch_opt_field!(self, patch, jump_to_hovered_group);
         patch_opt_field!(self, patch, hover_jump_navigator_delay);
         #[cfg(not(target_os = "windows"))]
         patch_opt_field!(self, patch, verge_redir_port);
@@ -693,6 +715,25 @@ impl IVerge {
 #[cfg(test)]
 mod tests {
     use super::{ColorScheme, IVerge, IVergeTheme};
+
+    #[test]
+    fn cores_named_after_clash_verge_are_read_under_their_current_names() -> anyhow::Result<()> {
+        for (saved, expected) in [
+            ("verge-mihomo", Some("phoenix-mihomo")),
+            ("verge-mihomo-alpha", Some("phoenix-mihomo-alpha")),
+            ("phoenix-mihomo-alpha", Some("phoenix-mihomo-alpha")),
+            ("null", None),
+        ] {
+            let verge: IVerge = serde_yaml_ng::from_str(&format!("clash_core: {saved}\n"))?;
+            assert_eq!(verge.clash_core.as_deref(), expected, "{saved}");
+        }
+        assert!(
+            serde_yaml_ng::from_str::<IVerge>("language: en\n")?
+                .clash_core
+                .is_none()
+        );
+        Ok(())
+    }
 
     #[test]
     fn custom_schemes_default_empty_and_skip_when_empty() -> anyhow::Result<()> {
