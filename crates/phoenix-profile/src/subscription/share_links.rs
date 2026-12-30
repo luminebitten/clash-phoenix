@@ -552,7 +552,9 @@ fn shadowsocks_r(rest: &str) -> Result<Node> {
     let decoded = |key: &str| query.get(&[key]).map(decode_or_original);
 
     let server = server.trim_matches(['[', ']']);
-    let name = decoded("remarks").unwrap_or_else(|| server.to_owned());
+    let name = decoded("remarks")
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| server.to_owned());
     let mut node = Node::new(name.trim().to_owned(), "ssr", server, parse_port(port)?);
     node.set("udp", true);
     node.set("protocol", protocol);
@@ -967,6 +969,8 @@ mod tests {
                 "password": "secret", "obfs-param": "cdn.test", "udp": true,
             })
         );
+        let blank = STANDARD.encode("example.com:443:origin:aes-256-cfb:plain:cHc/?remarks=IA==");
+        assert_eq!(parsed(&format!("ssr://{blank}"))?["name"], "example.com");
         Ok(())
     }
 

@@ -1,7 +1,8 @@
-use super::{PrfExtra, PrfItem, PrfOption, profile_import::profile_from_links};
+use super::{PrfExtra, PrfItem, PrfOption, config::validate_when_free, profile_import::profile_from_links};
 
 use crate::{
     config::{Config, profiles},
+    core::validate::{CoreConfigValidator, ValidationErrorKind, ValidationOutcome},
     utils::{
         dirs, help,
         network::{NetworkManager, ProxyType},
@@ -14,6 +15,7 @@ use phoenix_profile::subscription::{
     SubscriptionBody, decode_subscription, parse_subscription_url, subscription_user_agent,
 };
 use phoenix_profile::{CompanionKind, RemoteProfileRefresh};
+use serde_yaml_ng::Mapping;
 use std::time::Duration;
 use tokio::fs;
 use tristr::alias::String;
@@ -121,6 +123,49 @@ pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
     }
 }
 
+/// Bounds the time spent on a list with many refused nodes. One check takes about 0.1 seconds.
+const MAX_NODE_CHECKS: usize = 200;
+
+/// The core refuses a whole profile over one node it cannot use, so halve the list until only such
+/// nodes are left out. Returns every node when that does not lead to a usable list, because the
+/// reason is then not a single node and the core reports it when the profile is used.
+async fn leave_out_refused<F>(nodes: Vec<Mapping>, mut accepts: impl FnMut(Vec<Mapping>) -> F + Send) -> Vec<Mapping>
+where
+    F: Future<Output = bool> + Send,
+{
+    let mut accepted = Vec::with_capacity(nodes.len());
+    let mut unchecked = vec![nodes.clone()];
+    let mut checks = 0;
+    while let Some(mut part) = unchecked.pop() {
+        if checks == MAX_NODE_CHECKS {
+            return nodes;
+        }
+        checks += 1;
+        if accepts(part.clone()).await {
+            accepted.extend(part);
+        } else if part.len() > 1 {
+            let rest = part.split_off(part.len() / 2);
+            unchecked.extend([rest, part]);
+        }
+    }
+    if accepted.is_empty() { nodes } else { accepted }
+}
+
+/// Only a refusal counts. When the check itself fails, nothing is known about the nodes.
+async fn core_accepts(nodes: Vec<Mapping>) -> bool {
+    let Ok(yaml) = profile_from_links(nodes) else {
+        return true;
+    };
+    let checked = validate_when_free(|| CoreConfigValidator::global().validate_config_outcome_with(&yaml)).await;
+    !matches!(
+        checked,
+        Ok(ValidationOutcome::Invalid {
+            kind: ValidationErrorKind::CoreRejected,
+            ..
+        })
+    )
+}
+
 pub(crate) async fn download_subscription(
     url: &str,
     option: Option<&PrfOption>,
@@ -172,15 +217,17 @@ pub(crate) async fn download_subscription(
     let (body, converted) = match document.body {
         SubscriptionBody::Clash(body) => (body.into(), false),
         SubscriptionBody::Links(links) => {
-            if links.failed > 0 {
+            let parsed = links.proxies.len();
+            let nodes = leave_out_refused(links.proxies, core_accepts).await;
+            let left_out = links.failed + parsed - nodes.len();
+            if left_out > 0 {
                 logging!(
                     warn,
                     Type::Config,
-                    "left out {} unsupported entries of a subscription's node list",
-                    links.failed
+                    "left out {left_out} unsupported entries of a subscription's node list"
                 );
             }
-            (profile_from_links(links.proxies)?, true)
+            (profile_from_links(nodes)?, true)
         }
     };
     Ok(DownloadedSubscription {
@@ -264,6 +311,25 @@ mod tests {
         io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
         net::TcpListener,
     };
+
+    #[tokio::test]
+    async fn only_refused_nodes_are_left_out() {
+        let node = |port: usize| Mapping::from_iter([("port".into(), port.into())]);
+        let nodes: Vec<_> = (0..40).map(node).collect();
+        for refused in [&[][..], &[0], &[39], &[7, 8, 30]] {
+            let refused: Vec<_> = refused.iter().copied().map(node).collect();
+            let kept = leave_out_refused(nodes.clone(), |part| {
+                std::future::ready(!part.iter().any(|node| refused.contains(node)))
+            })
+            .await;
+            let expected: Vec<_> = nodes.iter().filter(|node| !refused.contains(node)).cloned().collect();
+            assert_eq!(kept, expected);
+        }
+        assert_eq!(
+            leave_out_refused(nodes.clone(), |_| std::future::ready(false)).await,
+            nodes
+        );
+    }
 
     #[tokio::test]
     async fn masks_invalid_subscription_url() -> Result<()> {

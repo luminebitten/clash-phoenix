@@ -727,8 +727,9 @@ fn render_meta(page: &ProfilesPage, meta: &ProfileCardMeta, labels: &CardLabels,
 
     let converted_pill = (meta.is_remote && meta.converted).then(|| {
         let hint = labels.converted_hint.clone();
-        kit::row()
-            .id(SharedString::from(format!("profile-converted-{uid}")))
+        let notice = hint.clone();
+        let pill = kit::row().id(SharedString::from(format!("profile-converted-{uid}")));
+        dialogs::focus_ring(pill, cx)
             .min_w_0()
             .px(px(6.))
             .h(px(20.))
@@ -744,6 +745,12 @@ fn render_meta(page: &ProfilesPage, meta: &ProfileCardMeta, labels: &CardLabels,
                     .truncate()
                     .child(labels.converted.clone()),
             )
+            .cursor_pointer()
+            // A tooltip only opens under the pointer.
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                kit::notice(notice.clone());
+            })
             .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
     });
 

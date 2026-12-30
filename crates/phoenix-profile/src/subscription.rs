@@ -116,8 +116,12 @@ fn decode_body(body: &str) -> Result<SubscriptionBody<'_>, SubscriptionError> {
         Ok(_) => SubscriptionError::MissingProviders,
         Err(error) => SubscriptionError::InvalidYaml(error),
     };
+    // An error page can show an example link.
+    if body.trim_start().starts_with('<') {
+        return Err(error);
+    }
     share_links::parse(body)
-        // A web address in an error page also reads as an HTTP proxy.
+        // A web address in an error message also reads as an HTTP proxy.
         .filter(|links| links.proxies.iter().any(|node| node["type"] != "http"))
         .map(SubscriptionBody::Links)
         .ok_or(error)
@@ -277,7 +281,8 @@ mod tests {
             assert_eq!(links.failed, 1);
         }
         for body in [
-            "<html>\nhttps://example.com/login\n</html>",
+            "<html>\ntrojan://example@127.0.0.1:443#Example\n</html>",
+            "Expired. Renew at\nhttps://example.com/renew",
             "https://example.com/renew",
             "expired",
             "",
