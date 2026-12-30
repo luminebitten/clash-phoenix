@@ -31,7 +31,10 @@ pub(crate) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> 
         "remote" => {
             let url = item.url.as_deref().context("url should not be null")?;
             let downloaded = download_subscription(url, option, subscription_proxy(option)).await?;
-            Ok(downloaded.into_profile(item.name.as_ref(), item.desc.as_ref(), option))
+            let mut profile = downloaded.into_profile(item.name.as_ref(), item.desc.as_ref(), option);
+            // Updates have to be requested the way the user set it up here.
+            profile.option = PrfOption::merge(option, profile.option.as_ref());
+            Ok(profile)
         }
         "local" => Ok(PrfItem::local(
             help::get_uid("L").into(),
@@ -131,11 +134,12 @@ const MAX_NODE_CHECKS: usize = 200;
 
 /// The core refuses a whole profile over one node it cannot use, so halve the list until only such
 /// nodes are left out. Every check includes the nodes accepted before it, so the core has accepted
-/// the result as a whole, also when the checks run out. Returns every node when none is accepted,
-/// because the reason is then not a single node and the core reports it when the profile is used.
+/// the result as a whole, also when the checks run out or one gives no answer (`None`). Returns every
+/// node when none is accepted, because the reason is then not a single node and the core reports it
+/// when the profile is used.
 async fn leave_out_refused<F>(nodes: Vec<Mapping>, mut accepts: impl FnMut(Vec<Mapping>) -> F + Send) -> Vec<Mapping>
 where
-    F: Future<Output = bool> + Send,
+    F: Future<Output = Option<bool>> + Send,
 {
     // A node that connects through another one is refused without it, so those come last.
     let (chained, direct): (Vec<_>, Vec<_>) =
@@ -146,7 +150,10 @@ where
         let Some(mut part) = unchecked.pop() else { break };
         let mut candidate = [accepted.as_slice(), &part].concat();
         candidate.sort_unstable();
-        if accepts(candidate.iter().map(|index| nodes[*index].clone()).collect()).await {
+        let Some(accepts) = accepts(candidate.iter().map(|index| nodes[*index].clone()).collect()).await else {
+            break;
+        };
+        if accepts {
             accepted = candidate;
         } else if part.len() > 1 {
             let rest = part.split_off(part.len() / 2);
@@ -166,20 +173,19 @@ fn rendered_for(core: CoreDialect, nodes: Vec<Mapping>) -> Result<std::string::S
     Ok(mihomo_yaml::serialize(&profile)?)
 }
 
-/// Only a refusal counts. When the check itself fails, nothing is known about the nodes.
-async fn core_accepts(nodes: Vec<Mapping>) -> bool {
+/// `None` when the check itself fails, which says nothing about the nodes.
+async fn core_accepts(nodes: Vec<Mapping>) -> Option<bool> {
     let core = Config::verge().await.latest_arc().get_valid_clash_core();
-    let Ok(yaml) = rendered_for(core.family().dialect(), nodes) else {
-        return true;
-    };
+    let yaml = rendered_for(core.family().dialect(), nodes).ok()?;
     let checked = validate_when_free(|| CoreConfigValidator::global().validate_config_outcome_with(&yaml)).await;
-    !matches!(
-        checked,
-        Ok(ValidationOutcome::Invalid {
+    match checked.ok()? {
+        ValidationOutcome::Valid => Some(true),
+        ValidationOutcome::Invalid {
             kind: ValidationErrorKind::CoreRejected,
             ..
-        })
-    )
+        } => Some(false),
+        _ => None,
+    }
 }
 
 pub(crate) async fn download_subscription(
@@ -346,21 +352,26 @@ mod tests {
         for refused in [&[][..], &[0], &[39], &[7, 8, 30]] {
             let refused: Vec<_> = refused.iter().copied().map(node).collect();
             let kept = leave_out_refused(nodes.clone(), |part| {
-                std::future::ready(!part.iter().any(|node| refused.contains(node)))
+                std::future::ready(Some(!part.iter().any(|node| refused.contains(node))))
             })
             .await;
             let expected: Vec<_> = nodes.iter().filter(|node| !refused.contains(node)).cloned().collect();
             assert_eq!(kept, expected);
         }
         assert_eq!(
-            leave_out_refused(nodes.clone(), |_| std::future::ready(false)).await,
+            leave_out_refused(nodes.clone(), |_| std::future::ready(Some(false))).await,
             nodes
         );
+
+        // The third check gives no answer, so only the nodes accepted before it are certain.
+        let mut answers = [Some(false), Some(true), None].into_iter();
+        let kept = leave_out_refused(nodes.clone(), |_| std::future::ready(answers.next().flatten())).await;
+        assert_eq!(kept, nodes[..20]);
 
         // More refused nodes than the checks can find.
         let nodes: Vec<_> = (0..400).map(node).collect();
         let usable = |node: &Mapping| node["port"].as_u64().is_some_and(|port| port % 6 != 0);
-        let kept = leave_out_refused(nodes, |part| std::future::ready(part.iter().all(usable))).await;
+        let kept = leave_out_refused(nodes, |part| std::future::ready(Some(part.iter().all(usable)))).await;
         assert!(!kept.is_empty() && kept.iter().all(usable));
     }
 
@@ -372,7 +383,7 @@ mod tests {
         let kept = leave_out_refused(nodes, |part| {
             let has = |name: &serde_yaml_ng::Value| part.iter().any(|node| node["name"] == *name);
             let linked = part.iter().all(|node| node.get("dialer-proxy").is_none_or(has));
-            std::future::ready(linked && !has(&"Refused".into()))
+            std::future::ready(Some(linked && !has(&"Refused".into())))
         })
         .await;
         let names: Vec<_> = kept.iter().map(|node| &node["name"]).collect();
@@ -408,7 +419,7 @@ mod tests {
                 Subscription-Userinfo: upload=1; download=2; total=3; expire=4\r\n\r\n{BODY}",
                 BODY.len()
             );
-            for _ in 0..2 {
+            for _ in 0..3 {
                 let (socket, _) = listener.accept().await?;
                 let mut socket = BufReader::new(socket);
                 let mut line = std::string::String::new();
@@ -441,6 +452,18 @@ mod tests {
         };
         let downloaded = download_subscription(&url, Some(&refresh_option), ProxyType::None).await?;
         let refresh = prepare_remote_refresh(downloaded, Some(&refresh_option)).await?;
+        let source = PrfItem {
+            itype: Some("remote".into()),
+            url: Some(url.as_str().into()),
+            option: Some(refresh_option.clone()),
+            ..Default::default()
+        };
+        let created = build_profile(&source, None)
+            .await?
+            .option
+            .context("expected profile options")?;
+        assert_eq!(created.user_agent, refresh_option.user_agent);
+        assert_eq!(created.timeout_seconds, refresh_option.timeout_seconds);
         server.await??;
         assert_eq!(item.itype.as_deref(), Some("remote"));
         assert_eq!(item.name.as_deref(), Some("remote.yaml"));
