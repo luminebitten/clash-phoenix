@@ -1,7 +1,7 @@
 use super::seq::{is_selector_group, proxy_name, use_seq};
 use super::{BUILTIN_POLICIES, ImportError, SeqMap, use_merge};
 use serde_yaml_ng::{Mapping, Value};
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::{HashMap, HashSet};
 
 fn names<'a>(profile: &'a Mapping, field: &'static str) -> impl Iterator<Item = &'a str> {
     profile
@@ -16,6 +16,22 @@ fn builtin(name: &str) -> bool {
     BUILTIN_POLICIES.contains(&name) || matches!(name, "GLOBAL" | "COMPATIBLE")
 }
 
+/// Remembers a node under its own name and under the one it had before `new_nodes` numbered it.
+fn remember(known: &mut HashSet<Mapping>, node: &Mapping) {
+    let unnumbered = node
+        .get("name")
+        .and_then(Value::as_str)
+        .and_then(|name| name.rsplit_once(' '))
+        .filter(|(_, suffix)| suffix.parse::<usize>().is_ok())
+        .map(|(base, _)| base.to_owned());
+    if let Some(base) = unnumbered {
+        let mut node = node.clone();
+        node.insert("name".into(), base.into());
+        known.insert(node);
+    }
+    known.insert(node.clone());
+}
+
 /// Returns the pasted nodes the profile does not have yet, each under a name that is free there.
 /// Exported lists often repeat a name, and in a VMess link it is encoded where nobody can edit it.
 pub fn new_nodes(
@@ -24,7 +40,8 @@ pub fn new_nodes(
     groups: &SeqMap,
     nodes: Vec<Mapping>,
 ) -> Result<Vec<Mapping>, ImportError> {
-    let mut used: HashMap<String, Option<Mapping>> = HashMap::new();
+    let mut used = HashSet::new();
+    let mut known = HashSet::new();
     for (field, edits) in [("proxies", proxies), ("proxy-groups", groups)] {
         let items = match profile.get(field) {
             None | Some(Value::Null) => &[][..],
@@ -32,14 +49,18 @@ pub fn new_nodes(
             Some(_) => return Err(ImportError::InvalidSection(field)),
         };
         // Otherwise a local node can disappear when its saved deletion is applied at runtime.
-        used.extend(edits.delete.iter().map(|name| (name.clone(), None)));
+        used.extend(edits.delete.iter().cloned());
         for item in items.iter().chain(&edits.prepend).chain(&edits.append) {
-            if let Some(name) = proxy_name(item) {
-                used.entry(name.to_owned())
-                    .or_insert_with(|| item.as_mapping().cloned());
+            if let Some(name) = proxy_name(item)
+                && used.insert(name.to_owned())
+                && let Some(node) = item.as_mapping()
+            {
+                remember(&mut known, node);
             }
         }
     }
+    // Where to look for the next free number, because a list can repeat one name thousands of times.
+    let mut next_suffix: HashMap<String, usize> = HashMap::new();
     let mut added = Vec::with_capacity(nodes.len());
     for mut node in nodes {
         let base = node
@@ -49,28 +70,25 @@ pub fn new_nodes(
             .filter(|name| !name.is_empty())
             .ok_or(ImportError::NameConflict)?
             .to_owned();
-        let mut suffix = 1;
-        loop {
-            let name = if suffix == 1 {
+        node.insert("name".into(), base.as_str().into());
+        if known.contains(&node) {
+            continue;
+        }
+        let suffix = next_suffix.entry(base.clone()).or_insert(1);
+        let name = loop {
+            let name = if *suffix == 1 {
                 base.clone()
             } else {
                 format!("{base} {suffix}")
             };
-            suffix += 1;
-            if builtin(&name) {
-                continue;
+            *suffix += 1;
+            if !builtin(&name) && used.insert(name.clone()) {
+                break name;
             }
-            node.insert("name".into(), name.as_str().into());
-            match used.entry(name) {
-                Entry::Vacant(entry) => {
-                    entry.insert(Some(node.clone()));
-                    added.push(node);
-                    break;
-                }
-                Entry::Occupied(entry) if entry.get().as_ref() == Some(&node) => break,
-                Entry::Occupied(_) => {}
-            }
-        }
+        };
+        node.insert("name".into(), name.into());
+        remember(&mut known, &node);
+        added.push(node);
     }
     if added.is_empty() {
         Err(ImportError::NameConflict)
