@@ -130,28 +130,33 @@ pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
 const MAX_NODE_CHECKS: usize = 200;
 
 /// The core refuses a whole profile over one node it cannot use, so halve the list until only such
-/// nodes are left out. Returns every node when that does not lead to a usable list, because the
-/// reason is then not a single node and the core reports it when the profile is used.
+/// nodes are left out. Every check includes the nodes accepted before it, so the core has accepted
+/// the result as a whole, also when the checks run out. Returns every node when none is accepted,
+/// because the reason is then not a single node and the core reports it when the profile is used.
 async fn leave_out_refused<F>(nodes: Vec<Mapping>, mut accepts: impl FnMut(Vec<Mapping>) -> F + Send) -> Vec<Mapping>
 where
     F: Future<Output = bool> + Send,
 {
-    let mut accepted = Vec::with_capacity(nodes.len());
-    let mut unchecked = vec![nodes.clone()];
-    let mut checks = 0;
-    while let Some(mut part) = unchecked.pop() {
-        if checks == MAX_NODE_CHECKS {
-            return nodes;
-        }
-        checks += 1;
-        if accepts(part.clone()).await {
-            accepted.extend(part);
+    // A node that connects through another one is refused without it, so those come last.
+    let (chained, direct): (Vec<_>, Vec<_>) =
+        (0..nodes.len()).partition(|index| nodes[*index].contains_key("dialer-proxy"));
+    let mut unchecked = vec![[direct, chained].concat()];
+    let mut accepted = Vec::new();
+    for _ in 0..MAX_NODE_CHECKS {
+        let Some(mut part) = unchecked.pop() else { break };
+        let mut candidate = [accepted.as_slice(), &part].concat();
+        candidate.sort_unstable();
+        if accepts(candidate.iter().map(|index| nodes[*index].clone()).collect()).await {
+            accepted = candidate;
         } else if part.len() > 1 {
             let rest = part.split_off(part.len() / 2);
             unchecked.extend([rest, part]);
         }
     }
-    if accepted.is_empty() { nodes } else { accepted }
+    if accepted.is_empty() {
+        return nodes;
+    }
+    accepted.into_iter().map(|index| nodes[index].clone()).collect()
 }
 
 /// The nodes as the core gets them at runtime, because some are only usable after that adjustment.
@@ -235,7 +240,7 @@ pub(crate) async fn download_subscription(
                 logging!(
                     warn,
                     Type::Config,
-                    "left out {left_out} unsupported entries of a subscription's node list"
+                    "left out {left_out} entries of a subscription's node list that are unsupported or could not be checked"
                 );
             }
             (mihomo_yaml::serialize(&profile_from_links(nodes)?)?.into(), true)
@@ -351,6 +356,28 @@ mod tests {
             leave_out_refused(nodes.clone(), |_| std::future::ready(false)).await,
             nodes
         );
+
+        // More refused nodes than the checks can find.
+        let nodes: Vec<_> = (0..400).map(node).collect();
+        let usable = |node: &Mapping| node["port"].as_u64().is_some_and(|port| port % 6 != 0);
+        let kept = leave_out_refused(nodes, |part| std::future::ready(part.iter().all(usable))).await;
+        assert!(!kept.is_empty() && kept.iter().all(usable));
+    }
+
+    #[tokio::test]
+    async fn a_chained_node_is_checked_with_the_node_it_uses() -> Result<()> {
+        let nodes: Vec<Mapping> = serde_yaml_ng::from_str(
+            "[{name: A, dialer-proxy: B}, {name: Refused}, {name: B}, {name: C, dialer-proxy: Refused}]",
+        )?;
+        let kept = leave_out_refused(nodes, |part| {
+            let has = |name: &serde_yaml_ng::Value| part.iter().any(|node| node["name"] == *name);
+            let linked = part.iter().all(|node| node.get("dialer-proxy").is_none_or(has));
+            std::future::ready(linked && !has(&"Refused".into()))
+        })
+        .await;
+        let names: Vec<_> = kept.iter().map(|node| &node["name"]).collect();
+        assert_eq!(names, ["A", "B"]);
+        Ok(())
     }
 
     #[tokio::test]
