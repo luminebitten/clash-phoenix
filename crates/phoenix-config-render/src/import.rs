@@ -16,20 +16,28 @@ fn builtin(name: &str) -> bool {
     BUILTIN_POLICIES.contains(&name) || matches!(name, "GLOBAL" | "COMPATIBLE")
 }
 
-/// Remembers a node under its own name and under the one it had before `new_nodes` numbered it.
-fn remember(known: &mut HashSet<Mapping>, node: &Mapping) {
-    let unnumbered = node
-        .get("name")
-        .and_then(Value::as_str)
-        .and_then(|name| name.rsplit_once(' '))
-        .filter(|(_, suffix)| suffix.parse::<usize>().is_ok())
-        .map(|(base, _)| base.to_owned());
-    if let Some(base) = unnumbered {
+fn numbered(base: &str, number: usize) -> String {
+    if number == 1 {
+        base.to_owned()
+    } else {
+        format!("{base} {number}")
+    }
+}
+
+/// Records a node under each name a paste can use for it, with the number that leads to its own name.
+fn remember(known: &mut HashMap<Mapping, usize>, node: &Mapping) {
+    let base = node.get("name").and_then(Value::as_str).and_then(|name| {
+        let (base, number) = name.rsplit_once(' ')?;
+        let number = number.parse().ok().filter(|number| *number > 1)?;
+        (numbered(base, number) == name).then(|| (base.to_owned(), number))
+    });
+    if let Some((base, number)) = base {
         let mut node = node.clone();
         node.insert("name".into(), base.into());
-        known.insert(node);
+        let first = known.entry(node).or_insert(number);
+        *first = number.min(*first);
     }
-    known.insert(node.clone());
+    known.insert(node.clone(), 1);
 }
 
 /// Returns the pasted nodes the profile does not have yet, each under a name that is free there.
@@ -41,7 +49,7 @@ pub fn new_nodes(
     nodes: Vec<Mapping>,
 ) -> Result<Vec<Mapping>, ImportError> {
     let mut used = HashSet::new();
-    let mut known = HashSet::new();
+    let mut known = HashMap::new();
     for (field, edits) in [("proxies", proxies), ("proxy-groups", groups)] {
         let items = match profile.get(field) {
             None | Some(Value::Null) => &[][..],
@@ -53,14 +61,15 @@ pub fn new_nodes(
         for item in items.iter().chain(&edits.prepend).chain(&edits.append) {
             if let Some(name) = proxy_name(item)
                 && used.insert(name.to_owned())
+                && !builtin(name)
                 && let Some(node) = item.as_mapping()
             {
                 remember(&mut known, node);
             }
         }
     }
-    // Where to look for the next free number, because a list can repeat one name thousands of times.
-    let mut next_suffix: HashMap<String, usize> = HashMap::new();
+    // The first free number of each name, because a list can repeat one name thousands of times.
+    let mut free: HashMap<String, usize> = HashMap::new();
     let mut added = Vec::with_capacity(nodes.len());
     for mut node in nodes {
         let base = node
@@ -71,21 +80,19 @@ pub fn new_nodes(
             .ok_or(ImportError::NameConflict)?
             .to_owned();
         node.insert("name".into(), base.as_str().into());
-        if known.contains(&node) {
-            continue;
-        }
-        let suffix = next_suffix.entry(base.clone()).or_insert(1);
+        let number = free.entry(base.clone()).or_insert(1);
         let name = loop {
-            let name = if *suffix == 1 {
-                base.clone()
-            } else {
-                format!("{base} {suffix}")
-            };
-            *suffix += 1;
-            if !builtin(&name) && used.insert(name.clone()) {
+            let name = numbered(&base, *number);
+            if !builtin(&name) && !used.contains(&name) {
                 break name;
             }
+            *number += 1;
         };
+        // A number above the first free one came with the node, so this is not a copy of it.
+        if known.get(&node).is_some_and(|known| *known < *number) {
+            continue;
+        }
+        used.insert(name.clone());
         node.insert("name".into(), name.into());
         remember(&mut known, &node);
         added.push(node);
@@ -392,6 +399,11 @@ mod tests {
         let updated = new_nodes(&profile, &proxies, &groups, [paste, vec![extra]].concat())?;
         assert_eq!(updated.len(), 1);
         assert_eq!(updated[0]["name"], "new 3");
+
+        // A number can also be part of the name the provider chose.
+        let paste = from_str("[{name: Office 2}, {name: Office}]")?;
+        let added = new_nodes(&profile, &SeqMap::default(), &groups, paste)?;
+        assert_eq!(added.len(), 2);
         Ok(())
     }
 
