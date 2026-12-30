@@ -47,6 +47,9 @@ pub struct PrfItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extra: Option<PrfExtra>,
     pub updated: Option<usize>,
+    /// The provider sent a node list, and the file is the Clash profile made from it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub converted: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub option: Option<PrfOption>,
     #[serde(skip_serializing_if = "Option::is_none")]

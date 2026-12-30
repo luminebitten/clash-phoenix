@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "Penyedia mengirim daftar node v2rayN, jadi Phoenix membuat profil Clash darinya. Daftar ini tidak memiliki aturan: semua lalu lintas melewati node yang dipilih.",
         "showLast": "Click to show last update time",
         "showNext": "Click to show next update"
       },
       "status": {
+        "converted": "Dikonversi dari v2rayN",
         "lastUpdateFailed": "Last Update failed",
         "nextUp": "Next Up",
         "noSchedule": "No schedule",

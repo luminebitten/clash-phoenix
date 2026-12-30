@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "提供元から v2rayN のノードリストが届いたため、Phoenix が Clash プロファイルに変換しました。このリストにはルールがなく、すべての通信が選択したノードを経由します。",
         "showLast": "Click to show last update time",
         "showNext": "Click to show next update"
       },
       "status": {
+        "converted": "v2rayN から変換",
         "lastUpdateFailed": "前回の更新に失敗しました。",
         "nextUp": "次回の更新",
         "noSchedule": "予定がありません。",

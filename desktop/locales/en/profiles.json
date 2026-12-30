@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "The provider sent a v2rayN node list, so Phoenix made a Clash profile from it. These lists have no rules: all traffic goes through the node you select.",
         "showLast": "Click to show last update time",
         "showNext": "Click to show next update"
       },
       "status": {
+        "converted": "Converted from v2rayN",
         "lastUpdateFailed": "Last Update failed",
         "nextUp": "Next Up",
         "noSchedule": "No schedule",

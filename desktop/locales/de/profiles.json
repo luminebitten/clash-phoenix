@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "Der Anbieter hat eine v2rayN-Knotenliste gesendet, die Phoenix in ein Clash-Profil umgewandelt hat. Solche Listen haben keine Regeln: Der gesamte Verkehr läuft über den gewählten Knoten.",
         "showLast": "Klicken, um die Zeit der letzten Aktualisierung anzuzeigen",
         "showNext": "Klicken, um die nächste Aktualisierung anzuzeigen"
       },
       "status": {
+        "converted": "Aus v2rayN umgewandelt",
         "lastUpdateFailed": "Letzte Aktualisierung fehlgeschlagen",
         "nextUp": "Nächste Aktualisierung",
         "noSchedule": "Kein Zeitplan",

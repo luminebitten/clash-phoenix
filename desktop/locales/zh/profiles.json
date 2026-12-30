@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "服务商发送的是 v2rayN 节点列表，Phoenix 已将其转换为 Clash 配置。此类列表不含规则，所有流量都经过所选节点。",
         "showLast": "点击查看上次更新时间",
         "showNext": "点击查看下一次更新"
       },
       "status": {
+        "converted": "由 v2rayN 转换",
         "lastUpdateFailed": "上次更新失败",
         "nextUp": "下次更新",
         "noSchedule": "没有计划",

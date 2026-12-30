@@ -373,6 +373,9 @@ impl Node {
         let mut options = Self::empty_section();
         options.set("public-key", key);
         options.text("short-id", query.get(&["sid"]));
+        // Links never mention it because Xray always offers this key exchange, and some servers
+        // refuse connections without it.
+        options.set("support-x25519mlkem768", true);
         self.section("reality-opts", options);
         // Mihomo refuses every REALITY connection without a uTLS fingerprint.
         if !self.0.contains_key("client-fingerprint") {
@@ -549,7 +552,9 @@ fn shadowsocks_r(rest: &str) -> Result<Node> {
     let decoded = |key: &str| query.get(&[key]).map(decode_or_original);
 
     let server = server.trim_matches(['[', ']']);
-    let name = decoded("remarks").unwrap_or_else(|| server.to_owned());
+    let name = decoded("remarks")
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| server.to_owned());
     let mut node = Node::new(name.trim().to_owned(), "ssr", server, parse_port(port)?);
     node.set("udp", true);
     node.set("protocol", protocol);
@@ -964,6 +969,8 @@ mod tests {
                 "password": "secret", "obfs-param": "cdn.test", "udp": true,
             })
         );
+        let blank = STANDARD.encode("example.com:443:origin:aes-256-cfb:plain:cHc/?remarks=IA==");
+        assert_eq!(parsed(&format!("ssr://{blank}"))?["name"], "example.com");
         Ok(())
     }
 
@@ -996,7 +1003,8 @@ mod tests {
             json!({
                 "name": "Reality", "type": "vless", "server": "example.com", "port": 443, "uuid": "u-1",
                 "flow": "xtls-rprx-vision", "tls": true, "servername": "site.test",
-                "client-fingerprint": "chrome", "reality-opts": {"public-key": "key_-1", "short-id": "0123"}, "udp": true,
+                "client-fingerprint": "chrome", "udp": true,
+                "reality-opts": {"public-key": "key_-1", "short-id": "0123", "support-x25519mlkem768": true},
             })
         );
         let websocket = parsed("vless://u-1@example.com:80?type=ws&path=%2Fray&host=cdn.test")?;

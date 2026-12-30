@@ -219,6 +219,7 @@ impl ProfilesPage {
                 uid,
                 name,
                 is_remote,
+                converted: item.converted,
                 desc,
                 host,
                 updated,

@@ -61,6 +61,8 @@ struct CardLabels {
     now_ts: i64,
     remote_type: SharedString,
     local_type: SharedString,
+    converted: SharedString,
+    converted_hint: SharedString,
     select: SharedString,
     refresh: SharedString,
     more_actions: SharedString,
@@ -80,6 +82,8 @@ impl CardLabels {
             now_ts: Local::now().timestamp(),
             remote_type: t!("profiles.modals.profileForm.types.remote"),
             local_type: t!("profiles.modals.profileForm.types.local"),
+            converted: t!("profiles.components.profileItem.status.converted"),
+            converted_hint: t!("profiles.components.profileItem.tooltips.converted"),
             select: t!("profiles.components.menu.select"),
             refresh: t!("shared.actions.refresh"),
             more_actions: t!("shared.actions.showDetails"),
@@ -721,6 +725,35 @@ fn render_meta(page: &ProfilesPage, meta: &ProfileCardMeta, labels: &CardLabels,
                 .child(badge_label.clone()),
         );
 
+    let converted_pill = (meta.is_remote && meta.converted).then(|| {
+        let hint = labels.converted_hint.clone();
+        let notice = hint.clone();
+        let pill = kit::row().id(SharedString::from(format!("profile-converted-{uid}")));
+        dialogs::focus_ring(pill, cx)
+            .min_w_0()
+            .px(px(6.))
+            .h(px(20.))
+            .rounded(px(5.))
+            .bg(theme.warning.opacity(0.13))
+            .child(
+                div()
+                    .min_w_0()
+                    .text_size(px(style::TEXT_XS))
+                    .line_height(px(16.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.warning)
+                    .truncate()
+                    .child(labels.converted.clone()),
+            )
+            .cursor_pointer()
+            // A tooltip only opens under the pointer.
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                kit::notice(notice.clone());
+            })
+            .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+    });
+
     let (subtitle, hint) = match (&meta.desc, meta.is_remote) {
         (Some(desc), true) if !meta.host.is_empty() => (desc.clone(), format!("{desc}\n{} {}", labels.from, meta.host)),
         (Some(desc), _) => (desc.clone(), desc.clone()),
@@ -733,6 +766,7 @@ fn render_meta(page: &ProfilesPage, meta: &ProfileCardMeta, labels: &CardLabels,
         .h(px(24.))
         .flex_shrink_0()
         .child(type_pill)
+        .children(converted_pill)
         .child(
             div()
                 .id(SharedString::from(format!("profile-meta-{uid}")))

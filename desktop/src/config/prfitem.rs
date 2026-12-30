@@ -1,7 +1,10 @@
-use super::{PrfExtra, PrfItem, PrfOption};
+use super::{
+    PrfExtra, PrfItem, PrfOption, config::validate_when_free, mihomo_yaml, profile_import::profile_from_links,
+};
 
 use crate::{
-    config::profiles,
+    config::{Config, profiles},
+    core::validate::{CoreConfigValidator, ValidationErrorKind, ValidationOutcome},
     utils::{
         dirs, help,
         network::{NetworkManager, ProxyType},
@@ -9,8 +12,13 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
-use phoenix_profile::subscription::{decode_subscription, parse_subscription_url};
+use phoenix_config_render::{CoreDialect, adapt_to_core};
+use phoenix_logging::{Type, logging};
+use phoenix_profile::subscription::{
+    SubscriptionBody, decode_subscription, parse_subscription_url, subscription_user_agent,
+};
 use phoenix_profile::{CompanionKind, RemoteProfileRefresh};
+use serde_yaml_ng::Mapping;
 use std::time::Duration;
 use tokio::fs;
 use tristr::alias::String;
@@ -23,7 +31,10 @@ pub(crate) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> 
         "remote" => {
             let url = item.url.as_deref().context("url should not be null")?;
             let downloaded = download_subscription(url, option, subscription_proxy(option)).await?;
-            Ok(downloaded.into_profile(item.name.as_ref(), item.desc.as_ref(), option))
+            let mut profile = downloaded.into_profile(item.name.as_ref(), item.desc.as_ref(), option);
+            // Updates have to be requested the way the user set it up here.
+            profile.option = PrfOption::merge(option, profile.option.as_ref());
+            Ok(profile)
         }
         "local" => Ok(PrfItem::local(
             help::get_uid("L").into(),
@@ -66,6 +77,7 @@ pub(crate) struct DownloadedSubscription {
     extra: Option<PrfExtra>,
     update_interval_minutes: Option<u64>,
     home: Option<String>,
+    converted: bool,
     body: String,
 }
 
@@ -100,6 +112,7 @@ impl DownloadedSubscription {
             extra: self.extra,
             home: self.home,
             updated: chrono::Local::now().timestamp() as usize,
+            converted: self.converted,
             option: PrfOption::for_remote(option, self.update_interval_minutes),
             body: self.body,
         }
@@ -116,25 +129,90 @@ pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
     }
 }
 
+/// Bounds the time spent on a list with many refused nodes. One check takes about 0.1 seconds.
+const MAX_NODE_CHECKS: usize = 200;
+
+/// The core refuses a whole profile over one node it cannot use, so halve the list until only such
+/// nodes are left out. Every check includes the nodes accepted before it, so the core has accepted
+/// the result as a whole, also when the checks run out or one gives no answer (`None`). Returns every
+/// node when none is accepted, because the reason is then not a single node and the core reports it
+/// when the profile is used.
+async fn leave_out_refused<F>(nodes: Vec<Mapping>, mut accepts: impl FnMut(Vec<Mapping>) -> F + Send) -> Vec<Mapping>
+where
+    F: Future<Output = Option<bool>> + Send,
+{
+    // A node that connects through another one is refused without it, so those come last.
+    let (chained, direct): (Vec<_>, Vec<_>) =
+        (0..nodes.len()).partition(|index| nodes[*index].contains_key("dialer-proxy"));
+    let mut unchecked = vec![[direct, chained].concat()];
+    let mut accepted = Vec::new();
+    for _ in 0..MAX_NODE_CHECKS {
+        let Some(mut part) = unchecked.pop() else { break };
+        let mut candidate = [accepted.as_slice(), &part].concat();
+        candidate.sort_unstable();
+        let Some(accepts) = accepts(candidate.iter().map(|index| nodes[*index].clone()).collect()).await else {
+            break;
+        };
+        if accepts {
+            accepted = candidate;
+        } else if part.len() > 1 {
+            let rest = part.split_off(part.len() / 2);
+            unchecked.extend([rest, part]);
+        }
+    }
+    if accepted.is_empty() {
+        return nodes;
+    }
+    accepted.into_iter().map(|index| nodes[index].clone()).collect()
+}
+
+/// The nodes as the core gets them at runtime, because some are only usable after that adjustment.
+fn rendered_for(core: CoreDialect, nodes: Vec<Mapping>) -> Result<std::string::String> {
+    let mut profile = profile_from_links(nodes)?;
+    adapt_to_core(&mut profile, core)?;
+    Ok(mihomo_yaml::serialize(&profile)?)
+}
+
+/// `None` when the check itself fails, which says nothing about the nodes.
+async fn core_accepts(nodes: Vec<Mapping>) -> Option<bool> {
+    let core = Config::verge().await.latest_arc().get_valid_clash_core();
+    let yaml = rendered_for(core.family().dialect(), nodes).ok()?;
+    let checked = validate_when_free(|| CoreConfigValidator::global().validate_config_outcome_with(&yaml)).await;
+    match checked.ok()? {
+        ValidationOutcome::Valid => Some(true),
+        ValidationOutcome::Invalid {
+            kind: ValidationErrorKind::CoreRejected,
+            ..
+        } => Some(false),
+        _ => None,
+    }
+}
+
 pub(crate) async fn download_subscription(
     url: &str,
     option: Option<&PrfOption>,
     proxy: ProxyType,
 ) -> Result<DownloadedSubscription> {
     let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
-    let user_agent = option.and_then(|o| o.user_agent.clone());
     let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
     let url = parse_subscription_url(url).map_err(|e| {
         let input = help::mask_url(url);
         anyhow::anyhow!("failed to parse subscription URL: {e:?}, input: {input}")
     })?;
+    let user_agent = match option.and_then(|o| o.user_agent.as_deref()) {
+        Some(user_agent) => user_agent.to_owned(),
+        None => {
+            let verge = Config::verge().await.latest_arc();
+            subscription_user_agent(verge.subscription_user_agent.as_deref(), env!("CARGO_PKG_VERSION"))
+        }
+    };
 
     let resp = match NetworkManager::new()
         .get(
             url.as_str(),
             proxy,
             Some(timeout),
-            user_agent.map(std::string::String::from),
+            Some(user_agent),
             accept_invalid_certs,
         )
         .await
@@ -158,11 +236,28 @@ pub(crate) async fn download_subscription(
         total: usage.total,
         expire: usage.expire,
     });
+    let (body, converted) = match document.body {
+        SubscriptionBody::Clash(body) => (body.into(), false),
+        SubscriptionBody::Links(links) => {
+            let parsed = links.proxies.len();
+            let nodes = leave_out_refused(links.proxies, core_accepts).await;
+            let left_out = links.failed + parsed - nodes.len();
+            if left_out > 0 {
+                logging!(
+                    warn,
+                    Type::Config,
+                    "left out {left_out} entries of a subscription's node list that are unsupported or could not be checked"
+                );
+            }
+            (mihomo_yaml::serialize(&profile_from_links(nodes)?)?.into(), true)
+        }
+    };
     Ok(DownloadedSubscription {
         suggested_name: document.filename,
         update_interval_minutes: document.update_interval_minutes,
         home: document.home.map(Into::into),
-        body: document.body.into(),
+        converted,
+        body,
         url,
         extra,
     })
@@ -239,6 +334,63 @@ mod tests {
         net::TcpListener,
     };
 
+    #[test]
+    fn nodes_are_checked_in_the_form_the_core_gets() -> Result<()> {
+        let link = "vless://u-1@127.0.0.1:443?security=tls&type=tcp&headerType=http#Node";
+        let nodes = phoenix_profile::subscription::share_links::parse_all(link)?;
+        for (core, network) in [(CoreDialect::Mihomo, "http"), (CoreDialect::Meow, "h2")] {
+            let profile: Mapping = serde_yaml_ng::from_str(&rendered_for(core, nodes.clone())?)?;
+            assert_eq!(profile["proxies"][0]["network"], network);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn only_refused_nodes_are_left_out() {
+        let node = |port: usize| Mapping::from_iter([("port".into(), port.into())]);
+        let nodes: Vec<_> = (0..40).map(node).collect();
+        for refused in [&[][..], &[0], &[39], &[7, 8, 30]] {
+            let refused: Vec<_> = refused.iter().copied().map(node).collect();
+            let kept = leave_out_refused(nodes.clone(), |part| {
+                std::future::ready(Some(!part.iter().any(|node| refused.contains(node))))
+            })
+            .await;
+            let expected: Vec<_> = nodes.iter().filter(|node| !refused.contains(node)).cloned().collect();
+            assert_eq!(kept, expected);
+        }
+        assert_eq!(
+            leave_out_refused(nodes.clone(), |_| std::future::ready(Some(false))).await,
+            nodes
+        );
+
+        // The third check gives no answer, so only the nodes accepted before it are certain.
+        let mut answers = [Some(false), Some(true), None].into_iter();
+        let kept = leave_out_refused(nodes.clone(), |_| std::future::ready(answers.next().flatten())).await;
+        assert_eq!(kept, nodes[..20]);
+
+        // More refused nodes than the checks can find.
+        let nodes: Vec<_> = (0..400).map(node).collect();
+        let usable = |node: &Mapping| node["port"].as_u64().is_some_and(|port| port % 6 != 0);
+        let kept = leave_out_refused(nodes, |part| std::future::ready(Some(part.iter().all(usable)))).await;
+        assert!(!kept.is_empty() && kept.iter().all(usable));
+    }
+
+    #[tokio::test]
+    async fn a_chained_node_is_checked_with_the_node_it_uses() -> Result<()> {
+        let nodes: Vec<Mapping> = serde_yaml_ng::from_str(
+            "[{name: A, dialer-proxy: B}, {name: Refused}, {name: B}, {name: C, dialer-proxy: Refused}]",
+        )?;
+        let kept = leave_out_refused(nodes, |part| {
+            let has = |name: &serde_yaml_ng::Value| part.iter().any(|node| node["name"] == *name);
+            let linked = part.iter().all(|node| node.get("dialer-proxy").is_none_or(has));
+            std::future::ready(Some(linked && !has(&"Refused".into())))
+        })
+        .await;
+        let names: Vec<_> = kept.iter().map(|node| &node["name"]).collect();
+        assert_eq!(names, ["A", "B"]);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn masks_invalid_subscription_url() -> Result<()> {
         let input = "https://example.com:bad/long-synthetic-segment?key=synthetic";
@@ -267,7 +419,7 @@ mod tests {
                 Subscription-Userinfo: upload=1; download=2; total=3; expire=4\r\n\r\n{BODY}",
                 BODY.len()
             );
-            for _ in 0..2 {
+            for _ in 0..3 {
                 let (socket, _) = listener.accept().await?;
                 let mut socket = BufReader::new(socket);
                 let mut line = std::string::String::new();
@@ -285,6 +437,7 @@ mod tests {
             update_interval: Some(0),
             allow_auto_update: Some(false),
             timeout_seconds: Some(5),
+            user_agent: Some("test-agent".into()),
             merge: Some("test-merge".into()),
             script: Some("test-script".into()),
             rules: Some("test-rules".into()),
@@ -299,6 +452,18 @@ mod tests {
         };
         let downloaded = download_subscription(&url, Some(&refresh_option), ProxyType::None).await?;
         let refresh = prepare_remote_refresh(downloaded, Some(&refresh_option)).await?;
+        let source = PrfItem {
+            itype: Some("remote".into()),
+            url: Some(url.as_str().into()),
+            option: Some(refresh_option.clone()),
+            ..Default::default()
+        };
+        let created = build_profile(&source, None)
+            .await?
+            .option
+            .context("expected profile options")?;
+        assert_eq!(created.user_agent, refresh_option.user_agent);
+        assert_eq!(created.timeout_seconds, refresh_option.timeout_seconds);
         server.await??;
         assert_eq!(item.itype.as_deref(), Some("remote"));
         assert_eq!(item.name.as_deref(), Some("remote.yaml"));

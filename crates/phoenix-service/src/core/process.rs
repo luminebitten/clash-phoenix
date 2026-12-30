@@ -296,6 +296,42 @@ pub(super) async fn terminate_process_if_identity(
     #[cfg(unix)]
     {
         let unix_pid = checked_unix_pid(pid).ok_or_else(|| anyhow::anyhow!("invalid Unix process ID {pid}"))?;
+        // Pin the process before verifying it so neither signal can follow a recycled PID.
+        #[cfg(target_os = "linux")]
+        let process = match std::fs::File::open(format!("/proc/{unix_pid}")) {
+            Ok(process) => process,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        let send_signal = |signal: i32| -> std::io::Result<()> {
+            #[cfg(target_os = "linux")]
+            let sent = unsafe {
+                use std::os::fd::AsRawFd as _;
+                platform_lib::syscall(
+                    platform_lib::SYS_pidfd_send_signal,
+                    process.as_raw_fd(),
+                    signal,
+                    std::ptr::null::<platform_lib::siginfo_t>(),
+                    0u32,
+                )
+            } == 0;
+            // Kernels before 5.1 lack the call and sandboxes can block it, which must not keep an old core running.
+            #[cfg(target_os = "linux")]
+            let sent = sent
+                || (matches!(
+                    std::io::Error::last_os_error().raw_os_error(),
+                    Some(platform_lib::ENOSYS | platform_lib::EPERM)
+                ) && unsafe { platform_lib::kill(unix_pid, signal) } == 0);
+            #[cfg(not(target_os = "linux"))]
+            let sent = unsafe { platform_lib::kill(unix_pid, signal) } == 0;
+            if !sent {
+                let error = std::io::Error::last_os_error();
+                if error.raw_os_error() != Some(platform_lib::ESRCH) {
+                    return Err(error);
+                }
+            }
+            Ok(())
+        };
         let Some(current_identity) = process_identity(pid)? else {
             return Ok(());
         };
@@ -303,11 +339,7 @@ pub(super) async fn terminate_process_if_identity(
             bail!("process {pid} identity changed before termination");
         }
         warn!("Terminating process {}", pid);
-        if unsafe { platform_lib::kill(unix_pid, platform_lib::SIGTERM) } != 0
-            && std::io::Error::last_os_error().raw_os_error() != Some(platform_lib::ESRCH)
-        {
-            return Err(std::io::Error::last_os_error().into());
-        }
+        send_signal(platform_lib::SIGTERM)?;
 
         let deadline = tokio::time::Instant::now() + grace;
         while tokio::time::Instant::now() < deadline {
@@ -324,11 +356,7 @@ pub(super) async fn terminate_process_if_identity(
             bail!("process {pid} identity changed before SIGKILL");
         }
         warn!("Process {} did not exit within {:?}, sending SIGKILL", pid, grace);
-        if unsafe { platform_lib::kill(unix_pid, platform_lib::SIGKILL) } != 0
-            && std::io::Error::last_os_error().raw_os_error() != Some(platform_lib::ESRCH)
-        {
-            return Err(std::io::Error::last_os_error().into());
-        }
+        send_signal(platform_lib::SIGKILL)?;
         for _ in 0..10 {
             if !is_process_alive(pid) {
                 return Ok(());

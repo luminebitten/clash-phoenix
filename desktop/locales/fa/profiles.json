@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "ارائه‌دهنده فهرست گره‌های v2rayN را فرستاد و Phoenix از آن یک پروفایل Clash ساخت. این فهرست‌ها قانون ندارند: همه ترافیک از گره انتخابی می‌گذرد.",
         "showLast": "Click to show last update time",
         "showNext": "Click to show next update"
       },
       "status": {
+        "converted": "تبدیل‌شده از v2rayN",
         "lastUpdateFailed": "Last Update failed",
         "nextUp": "Next Up",
         "noSchedule": "No schedule",
