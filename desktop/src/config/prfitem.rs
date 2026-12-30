@@ -1,4 +1,6 @@
-use super::{PrfExtra, PrfItem, PrfOption, config::validate_when_free, profile_import::profile_from_links};
+use super::{
+    PrfExtra, PrfItem, PrfOption, config::validate_when_free, mihomo_yaml, profile_import::profile_from_links,
+};
 
 use crate::{
     config::{Config, profiles},
@@ -10,6 +12,7 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
+use phoenix_config_render::{CoreDialect, adapt_to_core};
 use phoenix_logging::{Type, logging};
 use phoenix_profile::subscription::{
     SubscriptionBody, decode_subscription, parse_subscription_url, subscription_user_agent,
@@ -151,9 +154,17 @@ where
     if accepted.is_empty() { nodes } else { accepted }
 }
 
+/// The nodes as the core gets them at runtime, because some are only usable after that adjustment.
+fn rendered_for(core: CoreDialect, nodes: Vec<Mapping>) -> Result<std::string::String> {
+    let mut profile = profile_from_links(nodes)?;
+    adapt_to_core(&mut profile, core)?;
+    Ok(mihomo_yaml::serialize(&profile)?)
+}
+
 /// Only a refusal counts. When the check itself fails, nothing is known about the nodes.
 async fn core_accepts(nodes: Vec<Mapping>) -> bool {
-    let Ok(yaml) = profile_from_links(nodes) else {
+    let core = Config::verge().await.latest_arc().get_valid_clash_core();
+    let Ok(yaml) = rendered_for(core.family().dialect(), nodes) else {
         return true;
     };
     let checked = validate_when_free(|| CoreConfigValidator::global().validate_config_outcome_with(&yaml)).await;
@@ -227,7 +238,7 @@ pub(crate) async fn download_subscription(
                     "left out {left_out} unsupported entries of a subscription's node list"
                 );
             }
-            (profile_from_links(nodes)?, true)
+            (mihomo_yaml::serialize(&profile_from_links(nodes)?)?.into(), true)
         }
     };
     Ok(DownloadedSubscription {
@@ -311,6 +322,17 @@ mod tests {
         io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
         net::TcpListener,
     };
+
+    #[test]
+    fn nodes_are_checked_in_the_form_the_core_gets() -> Result<()> {
+        let link = "vless://u-1@127.0.0.1:443?security=tls&type=tcp&headerType=http#Node";
+        let nodes = phoenix_profile::subscription::share_links::parse_all(link)?;
+        for (core, network) in [(CoreDialect::Mihomo, "http"), (CoreDialect::Meow, "h2")] {
+            let profile: Mapping = serde_yaml_ng::from_str(&rendered_for(core, nodes.clone())?)?;
+            assert_eq!(profile["proxies"][0]["network"], network);
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn only_refused_nodes_are_left_out() {
