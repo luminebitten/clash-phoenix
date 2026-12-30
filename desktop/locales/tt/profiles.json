@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "Провайдер v2rayN төеннәр исемлеген җибәрде, Phoenix аннан Clash профиле ясады. Мондый исемлекләрдә кагыйдәләр юк: бөтен трафик сайланган төен аша уза.",
         "showLast": "Click to show last update time",
         "showNext": "Click to show next update"
       },
       "status": {
+        "converted": "v2rayN'нан үзгәртелгән",
         "lastUpdateFailed": "Last Update failed",
         "nextUp": "Next Up",
         "noSchedule": "No schedule",

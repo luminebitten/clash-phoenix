@@ -47,7 +47,7 @@ const BUSY_VALIDATOR: RetryPolicy = RetryPolicy::fixed(
 );
 
 /// Runs `check` again while another check holds the validator.
-async fn validate_when_free<F>(mut check: impl FnMut() -> F + Send) -> Result<ValidationOutcome>
+pub(super) async fn validate_when_free<F>(mut check: impl FnMut() -> F + Send) -> Result<ValidationOutcome>
 where
     F: Future<Output = Result<ValidationOutcome>> + Send,
 {

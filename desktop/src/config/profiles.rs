@@ -347,7 +347,14 @@ pub(crate) async fn save_committed_profiles() -> Result<()> {
 pub(crate) async fn save_remote_refresh(uid: &str, url: &str, refresh: RemoteProfileRefresh) -> Result<()> {
     with_profiles_edit(|mut profiles| async move {
         let profile = profiles.get_item_mut(uid)?;
-        profile.apply_remote_refresh(url, refresh.extra, refresh.home, refresh.updated, &refresh.option)?;
+        profile.apply_remote_refresh(
+            url,
+            refresh.extra,
+            refresh.home,
+            refresh.updated,
+            refresh.converted,
+            &refresh.option,
+        )?;
         let file = profile
             .file
             .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into());

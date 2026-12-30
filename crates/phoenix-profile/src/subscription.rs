@@ -12,10 +12,18 @@ pub use masking::{keep_url_origins, mask_err, mask_url};
 use http::HeaderMap;
 use percent_encoding::percent_decode_str;
 use serde_yaml_ng::Mapping;
+use share_links::ShareLinks;
 use url::{Url, form_urlencoded};
 
+pub enum SubscriptionBody<'a> {
+    /// A Clash profile, as the provider wrote it.
+    Clash(&'a str),
+    /// The node list that providers send to v2rayN and similar clients.
+    Links(ShareLinks),
+}
+
 pub struct SubscriptionDocument<'a> {
-    pub body: &'a str,
+    pub body: SubscriptionBody<'a>,
     pub filename: Option<String>,
     pub usage: Option<SubscriptionUsage>,
     pub update_interval_minutes: Option<u64>,
@@ -43,17 +51,30 @@ pub fn parse_subscription_url(input: &str) -> Result<Url, url::ParseError> {
     Ok(url)
 }
 
+/// The User-Agent for downloading subscriptions as the client named by `preset`. A missing or
+/// unknown preset is Phoenix itself.
+///
+/// Providers pick the format and the nodes to send from it, so every preset must be a client that
+/// gets a format `decode_subscription` reads.
+pub fn subscription_user_agent(preset: Option<&str>, app_version: &str) -> String {
+    match preset {
+        Some("clash-verge") => "clash-verge/v2.4.0".into(),
+        Some("clash-meta") => "clash.meta/v1.19.36".into(),
+        Some("flclash") => "FlClash/v0.8.90 clash-verge".into(),
+        Some("mihomo-party") => "mihomo.party/v1.8.0 (clash.meta)".into(),
+        Some("v2rayn") => "v2rayN/7.0".into(),
+        // Without the core's name some providers assume the original Clash and leave out every
+        // node it does not support.
+        _ => format!("clash-phoenix/v{app_version} (clash.meta)"),
+    }
+}
+
 pub fn decode_subscription<'a>(
     url: &Url,
     headers: &HeaderMap,
     body: &'a str,
 ) -> Result<SubscriptionDocument<'a>, SubscriptionError> {
-    let body = body.trim_start_matches('\u{feff}');
-    let yaml = serde_yaml_ng::from_str::<Mapping>(body).map_err(SubscriptionError::InvalidYaml)?;
-
-    if !yaml.contains_key("proxies") && !yaml.contains_key("proxy-providers") {
-        return Err(SubscriptionError::MissingProviders);
-    }
+    let body = decode_body(body.trim_start_matches('\u{feff}'))?;
 
     let usage = headers.iter().find_map(|(name, value)| {
         let prefix = name.as_str().strip_suffix("subscription-userinfo")?;
@@ -85,6 +106,25 @@ pub fn decode_subscription<'a>(
         update_interval_minutes,
         home,
     })
+}
+
+fn decode_body(body: &str) -> Result<SubscriptionBody<'_>, SubscriptionError> {
+    let error = match serde_yaml_ng::from_str::<Mapping>(body) {
+        Ok(yaml) if yaml.contains_key("proxies") || yaml.contains_key("proxy-providers") => {
+            return Ok(SubscriptionBody::Clash(body));
+        }
+        Ok(_) => SubscriptionError::MissingProviders,
+        Err(error) => SubscriptionError::InvalidYaml(error),
+    };
+    // An error page can show an example link.
+    if body.trim_start().starts_with('<') {
+        return Err(error);
+    }
+    share_links::parse(body)
+        // A web address in an error message also reads as an HTTP proxy.
+        .filter(|links| links.proxies.iter().any(|node| node["type"] != "http"))
+        .map(SubscriptionBody::Links)
+        .ok_or(error)
 }
 
 fn subscription_filename(url: &Url, headers: &HeaderMap) -> Option<String> {
@@ -219,12 +259,40 @@ mod tests {
         let body = format!("\u{feff}{yaml}");
 
         let document = decode_subscription(&url, &headers, &body)?;
-        assert_eq!(document.body, yaml);
+        assert!(matches!(document.body, SubscriptionBody::Clash(body) if body == yaml));
         assert_eq!(document.filename.as_deref(), Some("My Profile.yaml"));
         assert_eq!(document.update_interval_minutes, Some(120));
         assert_eq!(document.home.as_deref(), Some("https://example.com/"));
         let usage = document.usage.ok_or("missing subscription usage")?;
         assert_eq!((usage.upload, usage.download, usage.total, usage.expire), (1, 2, 3, 4));
+        Ok(())
+    }
+
+    #[test]
+    fn reads_node_lists_but_not_error_pages() -> Result<(), Box<dyn std::error::Error>> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let links = "trojan://example@127.0.0.1:443#One\r\nunknown://node\r\nsocks5://127.0.0.1:1080#Two\r\n";
+        for body in [links.to_owned(), STANDARD.encode(links)] {
+            let SubscriptionBody::Links(links) = decode_body(&body)? else {
+                return Err("expected a node list".into());
+            };
+            let names: Vec<_> = links.proxies.iter().map(|node| &node["name"]).collect();
+            assert_eq!(names, ["One", "Two"]);
+            assert_eq!(links.failed, 1);
+        }
+        for body in [
+            "<html>\ntrojan://example@127.0.0.1:443#Example\n</html>",
+            "Expired. Renew at\nhttps://example.com/renew",
+            "https://example.com/renew",
+            "expired",
+            "",
+        ] {
+            assert!(decode_body(body).is_err(), "{body}");
+        }
+        assert!(matches!(
+            decode_body("message: trojan"),
+            Err(SubscriptionError::MissingProviders)
+        ));
         Ok(())
     }
 

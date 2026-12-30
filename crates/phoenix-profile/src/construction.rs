@@ -13,6 +13,8 @@ pub struct RemoteProfileRefresh {
     pub extra: Option<PrfExtra>,
     pub home: Option<String>,
     pub updated: usize,
+    /// Whether `body` was made from a node list.
+    pub converted: bool,
     pub option: PrfOption,
     pub body: String,
 }
@@ -62,6 +64,7 @@ impl PrfItem {
             extra: refresh.extra,
             option: Some(refresh.option),
             home: refresh.home,
+            converted: refresh.converted,
             ..Self::with_file(uid, "remote", refresh.updated, refresh.body)
         }
     }
@@ -141,6 +144,7 @@ mod tests {
                 }),
                 home: Some("https://example.org/".into()),
                 updated: 7,
+                converted: true,
                 option: PrfOption::for_remote(None, Some(120)),
                 body: "proxies: []".into(),
             };
@@ -156,6 +160,7 @@ mod tests {
             assert_eq!(item.home.as_deref(), Some("https://example.org/"));
             assert_eq!(item.file_data.as_deref(), Some("proxies: []"));
             assert_eq!(item.desc, desc);
+            assert!(item.converted);
             assert_eq!(item.url.as_deref(), Some("https://example.org/sub"));
             assert_eq!(item.extra.map(|e| e.total), Some(123));
             assert_eq!(item.option.and_then(|o| o.update_interval), Some(120));

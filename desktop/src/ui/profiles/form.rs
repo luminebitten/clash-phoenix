@@ -14,7 +14,7 @@ use super::actions::read_text_file;
 use super::dialogs;
 use super::format::{default_user_agent, invalid_number, is_legacy_tls_error, validate_subscription_url};
 use super::{ProfilesModal, ProfilesPage};
-use crate::config::{PrfItem, PrfOption};
+use crate::config::{IVerge, PrfItem, PrfOption};
 use crate::constants::profile::MIN_UPDATE_INTERVAL;
 use crate::feat;
 use crate::ui::kit;
@@ -70,7 +70,7 @@ pub(super) struct ProfileFormState {
 }
 
 impl ProfileFormState {
-    fn new_create(links: String, window: &mut Window, cx: &mut Context<ProfilesPage>) -> Self {
+    fn new_create(links: String, verge: &IVerge, window: &mut Window, cx: &mut Context<ProfilesPage>) -> Self {
         Self::new(
             FormMode::Create,
             ProfileFormSnapshot {
@@ -79,12 +79,13 @@ impl ProfileFormState {
                 ..Default::default()
             },
             Some(links),
+            verge,
             window,
             cx,
         )
     }
 
-    fn new_edit(item: &PrfItem, window: &mut Window, cx: &mut Context<ProfilesPage>) -> Option<Self> {
+    fn new_edit(item: &PrfItem, verge: &IVerge, window: &mut Window, cx: &mut Context<ProfilesPage>) -> Option<Self> {
         let options = item.option.as_ref();
         let mode = FormMode::Edit {
             uid: item.uid.as_ref()?.to_string(),
@@ -110,13 +111,14 @@ impl ProfileFormState {
             danger_accept_invalid_certs: options.and_then(|o| o.danger_accept_invalid_certs).unwrap_or(false),
             allow_auto_update: options.and_then(|o| o.allow_auto_update).unwrap_or(true),
         };
-        Some(Self::new(mode, initial, None, window, cx))
+        Some(Self::new(mode, initial, None, verge, window, cx))
     }
 
     fn new(
         mode: FormMode,
         initial: ProfileFormSnapshot,
         links: Option<String>,
+        verge: &IVerge,
         window: &mut Window,
         cx: &mut Context<ProfilesPage>,
     ) -> Self {
@@ -129,7 +131,7 @@ impl ProfileFormState {
         };
         let name_input = input(t!("shared.labels.name"), &initial.name);
         let desc_input = input(t!("profiles.modals.profileForm.fields.description"), &initial.desc);
-        let user_agent_input = input(default_user_agent().into(), &initial.user_agent);
+        let user_agent_input = input(default_user_agent(verge).into(), &initial.user_agent);
         let timeout_input = input("60".into(), &initial.timeout);
         let interval_input = input(MIN_UPDATE_INTERVAL.to_string().into(), &initial.interval);
         let url_input = cx.new(|cx| {
@@ -399,7 +401,7 @@ fn validate_and_extract_form(
 
 impl ProfilesPage {
     pub(super) fn open_create_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let form = ProfileFormState::new_create(String::new(), window, cx);
+        let form = ProfileFormState::new_create(String::new(), &self.verge, window, cx);
         self.modal = Some(ProfilesModal::Form(Box::new(form)));
         cx.notify();
     }
@@ -411,7 +413,7 @@ impl ProfilesPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut form = ProfileFormState::new_create(links, window, cx);
+        let mut form = ProfileFormState::new_create(links, &self.verge, window, cx);
         form.mode = FormMode::AddNodes { target };
         form.is_remote = false;
         form.initial.is_remote = false;
@@ -420,7 +422,7 @@ impl ProfilesPage {
     }
 
     pub(super) fn open_edit_form(&mut self, item: &PrfItem, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(form) = ProfileFormState::new_edit(item, window, cx) {
+        if let Some(form) = ProfileFormState::new_edit(item, &self.verge, window, cx) {
             self.modal = Some(ProfilesModal::Form(Box::new(form)));
             cx.notify();
         } else {

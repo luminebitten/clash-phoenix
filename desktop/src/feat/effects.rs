@@ -122,6 +122,7 @@ verge_registry! {
     auto_close_connection => NoEffect;
     auto_switch_selector_group => NoEffect;
     auto_check_update => NoEffect;
+    subscription_user_agent => NoEffect;
     default_latency_test => NoEffect;
     default_latency_timeout => NoEffect;
     latency_concurrency => NoEffect;

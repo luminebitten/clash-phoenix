@@ -139,12 +139,14 @@ impl PrfItem {
         extra: Option<PrfExtra>,
         home: Option<String>,
         updated: usize,
+        converted: bool,
         option: &PrfOption,
     ) -> Result<(), ProfileSourceChanged> {
         self.check_remote_source(url)?;
         self.extra = extra;
         self.home = home;
         self.updated = Some(updated);
+        self.converted = converted;
         self.option = PrfOption::merge(self.option.as_ref(), Some(option));
         Ok(())
     }
@@ -244,9 +246,11 @@ mod tests {
         assert_eq!(options.update_interval, Some(0));
         assert_eq!(options.allow_auto_update, Some(false));
         assert_eq!(options.timeout_seconds, None);
-        assert!(item.apply_remote_refresh("old", None, None, 1, &options).is_err());
+        assert!(item.apply_remote_refresh("old", None, None, 1, true, &options).is_err());
         assert_eq!(item.home.as_deref(), Some("old"));
-        item.apply_remote_refresh("new", None, None, 2, &options)?;
+        assert!(!item.converted);
+        item.apply_remote_refresh("new", None, None, 2, true, &options)?;
+        assert!(item.converted);
         assert!(item.home.is_none());
         assert_eq!(item.updated, Some(2));
         assert_eq!(item.option.as_ref().and_then(|o| o.timeout_seconds), Some(5));
