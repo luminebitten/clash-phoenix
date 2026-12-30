@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "أرسل المزوّد قائمة عقد v2rayN، فأنشأ Phoenix منها ملف Clash. لا تحتوي هذه القوائم على قواعد: تمر كل البيانات عبر العقدة التي تختارها.",
         "showLast": "Click to show last update time",
         "showNext": "Click to show next update"
       },
       "status": {
+        "converted": "محوّل من v2rayN",
         "lastUpdateFailed": "Last Update failed",
         "nextUp": "Next Up",
         "noSchedule": "No schedule",

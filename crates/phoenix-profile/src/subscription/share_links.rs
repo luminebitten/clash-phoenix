@@ -373,6 +373,9 @@ impl Node {
         let mut options = Self::empty_section();
         options.set("public-key", key);
         options.text("short-id", query.get(&["sid"]));
+        // Links never mention it because Xray always offers this key exchange, and some servers
+        // refuse connections without it.
+        options.set("support-x25519mlkem768", true);
         self.section("reality-opts", options);
         // Mihomo refuses every REALITY connection without a uTLS fingerprint.
         if !self.0.contains_key("client-fingerprint") {
@@ -996,7 +999,8 @@ mod tests {
             json!({
                 "name": "Reality", "type": "vless", "server": "example.com", "port": 443, "uuid": "u-1",
                 "flow": "xtls-rprx-vision", "tls": true, "servername": "site.test",
-                "client-fingerprint": "chrome", "reality-opts": {"public-key": "key_-1", "short-id": "0123"}, "udp": true,
+                "client-fingerprint": "chrome", "udp": true,
+                "reality-opts": {"public-key": "key_-1", "short-id": "0123", "support-x25519mlkem768": true},
             })
         );
         let websocket = parsed("vless://u-1@example.com:80?type=ws&path=%2Fray&host=cdn.test")?;

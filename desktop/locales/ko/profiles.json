@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "제공업체가 v2rayN 노드 목록을 보내서 Phoenix가 Clash 프로필로 변환했습니다. 이 목록에는 규칙이 없어 모든 트래픽이 선택한 노드를 거칩니다.",
         "showLast": "클릭하여 마지막 업데이트 시간 표시",
         "showNext": "클릭하여 다음 업데이트 표시"
       },
       "status": {
+        "converted": "v2rayN에서 변환됨",
         "lastUpdateFailed": "마지막 업데이트 실패",
         "nextUp": "다음 예정",
         "noSchedule": "예약 없음",

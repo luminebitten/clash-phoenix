@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "Sağlayıcı bir v2rayN düğüm listesi gönderdi, Phoenix bundan bir Clash profili oluşturdu. Bu listelerde kural yoktur: tüm trafik seçtiğiniz düğümden geçer.",
         "showLast": "Son güncelleme zamanını göstermek için tıklayın",
         "showNext": "Sonraki güncellemeyi göstermek için tıklayın"
       },
       "status": {
+        "converted": "v2rayN'den dönüştürüldü",
         "lastUpdateFailed": "Son güncelleme başarısız oldu",
         "nextUp": "Sıradaki",
         "noSchedule": "Program yok",

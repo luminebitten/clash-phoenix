@@ -3,8 +3,9 @@ use std::path::Path;
 use std::str::FromStr as _;
 
 use phoenix_profile::PrfExtra;
-use phoenix_profile::subscription::parse_subscription_url;
+use phoenix_profile::subscription::{parse_subscription_url, subscription_user_agent};
 
+use crate::config::IVerge;
 use crate::feat::Failure;
 use crate::ui::locale::t;
 
@@ -56,8 +57,9 @@ pub(super) fn invalid_number(field: &str) -> String {
     t!("profiles.modals.profileForm.errors.invalidNumber").replace("{{field}}", field)
 }
 
-pub(super) fn default_user_agent() -> String {
-    format!("clash-phoenix/v{}", env!("CARGO_PKG_VERSION"))
+/// What a profile without a User-Agent of its own is downloaded with.
+pub(super) fn default_user_agent(verge: &IVerge) -> String {
+    subscription_user_agent(verge.subscription_user_agent.as_deref(), env!("CARGO_PKG_VERSION"))
 }
 
 pub(super) fn validate_subscription_url(raw: &str) -> bool {

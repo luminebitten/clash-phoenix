@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "Nhà cung cấp gửi danh sách nút v2rayN nên Phoenix đã tạo hồ sơ Clash từ đó. Danh sách này không có quy tắc: mọi lưu lượng đều đi qua nút bạn chọn.",
         "showLast": "Bấm để xem thời điểm cập nhật gần nhất",
         "showNext": "Bấm để xem lần cập nhật tiếp theo"
       },
       "status": {
+        "converted": "Chuyển đổi từ v2rayN",
         "lastUpdateFailed": "Cập nhật gần nhất thất bại",
         "nextUp": "Lần tới",
         "noSchedule": "Không có lịch",

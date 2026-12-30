@@ -504,6 +504,20 @@ pub(super) const LOGGING: &[Setting] = &[
     ),
 ];
 
+/// The values are the presets of `subscription_user_agent`.
+const SUBSCRIPTION_USER_AGENT: Choice = choice!(
+    subscription_user_agent,
+    "clash-phoenix",
+    &[
+        plain("clash-phoenix", "Clash Phoenix"),
+        plain("clash-verge", "Clash Verge Rev"),
+        plain("clash-meta", "Clash Meta"),
+        plain("flclash", "FlClash"),
+        plain("mihomo-party", "Mihomo Party"),
+        plain("v2rayn", "v2rayN"),
+    ]
+);
+
 pub(super) const BEHAVIOR: &[Setting] = &[
     switch(
         "settings.modals.misc.fields.trafficHistory",
@@ -529,6 +543,12 @@ pub(super) const BEHAVIOR: &[Setting] = &[
         "settings.modals.misc.fields.autoCheckUpdate",
         toggle!(auto_check_update, true),
     ),
+    select(
+        "settings.modals.misc.fields.subscriptionUserAgent",
+        160.,
+        SUBSCRIPTION_USER_AGENT,
+    )
+    .hint("settings.modals.misc.tooltips.subscriptionUserAgent"),
     select(
         "settings.modals.misc.fields.proxyLayoutColumns",
         140.,
@@ -833,6 +853,18 @@ mod tests {
                 }
                 assert_eq!(field.text(&verge), raw, "{}", field.key);
             }
+        }
+    }
+
+    #[test]
+    fn every_user_agent_option_is_a_preset() {
+        let user_agent = |preset| phoenix_profile::subscription::subscription_user_agent(preset, "1.0.0");
+        let default = user_agent(None);
+        // Providers that do not see a Meta core here send no nodes (#32).
+        assert_eq!(default, "clash-phoenix/v1.0.0 (clash.meta)");
+        for (value, _) in SUBSCRIPTION_USER_AGENT.options {
+            let is_default = *value == SUBSCRIPTION_USER_AGENT.default;
+            assert_eq!(user_agent(Some(value)) == default, is_default, "{value}");
         }
     }
 

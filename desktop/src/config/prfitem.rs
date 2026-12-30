@@ -1,7 +1,7 @@
-use super::{PrfExtra, PrfItem, PrfOption};
+use super::{PrfExtra, PrfItem, PrfOption, profile_import::profile_from_links};
 
 use crate::{
-    config::profiles,
+    config::{Config, profiles},
     utils::{
         dirs, help,
         network::{NetworkManager, ProxyType},
@@ -9,7 +9,10 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
-use phoenix_profile::subscription::{decode_subscription, parse_subscription_url};
+use phoenix_logging::{Type, logging};
+use phoenix_profile::subscription::{
+    SubscriptionBody, decode_subscription, parse_subscription_url, subscription_user_agent,
+};
 use phoenix_profile::{CompanionKind, RemoteProfileRefresh};
 use std::time::Duration;
 use tokio::fs;
@@ -66,6 +69,7 @@ pub(crate) struct DownloadedSubscription {
     extra: Option<PrfExtra>,
     update_interval_minutes: Option<u64>,
     home: Option<String>,
+    converted: bool,
     body: String,
 }
 
@@ -100,6 +104,7 @@ impl DownloadedSubscription {
             extra: self.extra,
             home: self.home,
             updated: chrono::Local::now().timestamp() as usize,
+            converted: self.converted,
             option: PrfOption::for_remote(option, self.update_interval_minutes),
             body: self.body,
         }
@@ -122,19 +127,25 @@ pub(crate) async fn download_subscription(
     proxy: ProxyType,
 ) -> Result<DownloadedSubscription> {
     let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
-    let user_agent = option.and_then(|o| o.user_agent.clone());
     let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
     let url = parse_subscription_url(url).map_err(|e| {
         let input = help::mask_url(url);
         anyhow::anyhow!("failed to parse subscription URL: {e:?}, input: {input}")
     })?;
+    let user_agent = match option.and_then(|o| o.user_agent.as_deref()) {
+        Some(user_agent) => user_agent.to_owned(),
+        None => {
+            let verge = Config::verge().await.latest_arc();
+            subscription_user_agent(verge.subscription_user_agent.as_deref(), env!("CARGO_PKG_VERSION"))
+        }
+    };
 
     let resp = match NetworkManager::new()
         .get(
             url.as_str(),
             proxy,
             Some(timeout),
-            user_agent.map(std::string::String::from),
+            Some(user_agent),
             accept_invalid_certs,
         )
         .await
@@ -158,11 +169,26 @@ pub(crate) async fn download_subscription(
         total: usage.total,
         expire: usage.expire,
     });
+    let (body, converted) = match document.body {
+        SubscriptionBody::Clash(body) => (body.into(), false),
+        SubscriptionBody::Links(links) => {
+            if links.failed > 0 {
+                logging!(
+                    warn,
+                    Type::Config,
+                    "left out {} unsupported entries of a subscription's node list",
+                    links.failed
+                );
+            }
+            (profile_from_links(links.proxies)?, true)
+        }
+    };
     Ok(DownloadedSubscription {
         suggested_name: document.filename,
         update_interval_minutes: document.update_interval_minutes,
         home: document.home.map(Into::into),
-        body: document.body.into(),
+        converted,
+        body,
         url,
         extra,
     })
@@ -285,6 +311,7 @@ mod tests {
             update_interval: Some(0),
             allow_auto_update: Some(false),
             timeout_seconds: Some(5),
+            user_agent: Some("test-agent".into()),
             merge: Some("test-merge".into()),
             script: Some("test-script".into()),
             rules: Some("test-rules".into()),

@@ -103,10 +103,12 @@
     },
     "profileItem": {
       "tooltips": {
+        "converted": "El proveedor envió una lista de nodos de v2rayN y Phoenix creó con ella un perfil de Clash. Estas listas no tienen reglas: todo el tráfico pasa por el nodo que elijas.",
         "showLast": "Click to show last update time",
         "showNext": "Click to show next update"
       },
       "status": {
+        "converted": "Convertido de v2rayN",
         "lastUpdateFailed": "La última actualización falló",
         "nextUp": "Próxima actualización",
         "noSchedule": "Sin programación",

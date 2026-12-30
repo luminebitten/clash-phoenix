@@ -46,6 +46,7 @@ pub(super) struct ProfileCardMeta {
     pub(super) uid: String,
     pub(super) name: String,
     pub(super) is_remote: bool,
+    pub(super) converted: bool,
     pub(super) desc: Option<String>,
     pub(super) host: String,
     pub(super) updated: usize,

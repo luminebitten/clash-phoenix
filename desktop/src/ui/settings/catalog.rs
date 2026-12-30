@@ -414,6 +414,7 @@ const ENTRIES: &[Entry] = &[
     MISC.entry("settings.modals.misc.fields.autoCloseConnections", "auto close connections misc 杂项"),
     MISC.entry("settings.modals.misc.fields.autoSwitchSelectorGroup", "auto switch select group misc 杂项"),
     MISC.entry("settings.modals.misc.fields.autoCheckUpdate", "auto check update misc 杂项"),
+    MISC.entry("settings.modals.misc.fields.subscriptionUserAgent", "user agent ua subscription provider nodes 订阅 用户代理 misc 杂项"),
     MISC.entry("settings.modals.misc.fields.enableBuiltinEnhanced", "enable builtin enhanced misc 杂项"),
     MISC.entry("settings.modals.misc.fields.proxyLayoutColumns", "proxy layout columns misc 杂项"),
     MISC.entry("settings.modals.misc.fields.autoLogClean", "auto log clean misc 杂项"),

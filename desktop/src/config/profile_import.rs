@@ -145,6 +145,14 @@ fn sequence_doc(mut doc: Mapping) -> Result<SeqMap> {
     Ok(serde_yaml_ng::from_value(Value::Mapping(doc))?)
 }
 
+/// Makes a Clash profile from the node list of a subscription. A list has no groups or rules, so all
+/// traffic goes through one group with every node.
+pub(super) fn profile_from_links(nodes: Vec<Mapping>) -> Result<String> {
+    let profile = Mapping::new();
+    let nodes = new_nodes(&profile, &SeqMap::default(), &SeqMap::default(), nodes)?;
+    Ok(mihomo_yaml::serialize(&add_local_nodes(profile, nodes))?.into())
+}
+
 /// For remote profiles, keep the downloaded file intact. Its own merge supplies the copied
 /// rules on every refresh and its proxy companion holds any manually added nodes.
 pub(super) fn prepare_new(
@@ -271,6 +279,19 @@ mod tests {
         assert_eq!(copied["notes"]["MATCH,Choose"], "fallback");
         assert!(!profile.contains_key("notes"));
         assert!(!profile.contains_key("disabled"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_node_list_becomes_a_profile_that_uses_every_node() -> Result<()> {
+        let links = "trojan://a@127.0.0.1:443#Node\ntrojan://b@127.0.0.1:443#Node\nsocks5://127.0.0.1:1080#PROXY";
+        let profile = mapping(&profile_from_links(share_links::parse_all(links)?)?)?;
+        let expected: Value = serde_yaml_ng::from_str("[Node, Node 2, PROXY]")?;
+        let group = &profile["proxy-groups"][0];
+        assert_eq!(group["proxies"], expected);
+        assert_eq!(group["name"], "PROXY 2");
+        assert_eq!(profile["rules"][0], "MATCH,PROXY 2");
+        assert_eq!(profile["proxies"].as_sequence().map(Vec::len), Some(3));
         Ok(())
     }
 
